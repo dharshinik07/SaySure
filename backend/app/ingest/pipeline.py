@@ -1,0 +1,25 @@
+"""Capture -> extract text -> segment clauses. Later steps plug in after this."""
+from __future__ import annotations
+
+from app.ingest.extract import extract
+from app.ingest.segment import segment
+from app.models.schemas import IngestedDocument
+
+
+def ingest(filename: str, data: bytes) -> IngestedDocument:
+    pages, warnings = extract(filename, data)
+    clauses = segment(pages)
+    numbered = [c for c in clauses if c.clause_id != "preamble"]
+    if not numbered:
+        warnings.append("No numbered clauses found. Answers will cite page numbers only.")
+    for c in clauses:
+        for ref in c.unresolved_references:
+            warnings.append(f"Clause {c.clause_id} mentions Clause {ref}, which is not in this document.")
+    return IngestedDocument(
+        filename=filename,
+        page_count=len(pages),
+        pages=pages,
+        clauses=clauses,
+        used_ocr=any(p.source == "ocr" for p in pages),
+        warnings=warnings,
+    )

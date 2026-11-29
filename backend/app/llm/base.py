@@ -1,0 +1,23 @@
+"""Swappable model-provider interface (the blueprint asks for a swappable
+LLM / ASR / TTS layer). OpenAI is the implementation chosen for the build."""
+from __future__ import annotations
+
+from typing import Optional, Protocol
+
+
+class ProviderError(RuntimeError):
+    """Raised when a provider call fails; message is safe to show the user."""
+
+
+class Provider(Protocol):
+    name: str
+
+    def complete_json(self, system: str, user: str, schema: dict, schema_name: str,
+                      small: bool = False) -> dict:
+        """Chat completion forced to match `schema` (strict JSON schema)."""
+
+    def transcribe(self, audio: bytes, filename: str, prompt: Optional[str] = None) -> str:
+        """Speech to text."""
+
+    def speak(self, text: str, slow: bool = False) -> tuple[bytes, str]:
+        """Text to speech. Returns (audio bytes, mime type)."""

@@ -1,0 +1,136 @@
+"""Cited Q&A: retrieve -> answer with mandatory citations -> verification pass."""
+from __future__ import annotations
+
+import re
+from typing import Optional
+
+from pydantic import BaseModel, Field
+
+from app.analysis.assess import Analysis
+from app.analysis.context import clauses_context
+from app.llm import Provider
+from app.llm.schema import strict_schema
+from app.models.schemas import Clause, IngestedDocument
+from app.privacy.pii import mask
+from app.qa.prompts import ANSWER_CONTRACT, RUNTIME_SYSTEM_PROMPT
+from app.qa.retrieve import ClauseIndex
+from app.qa.verify import Claim, verify_claims
+
+NOT_FOUND = "This agreement does not mention that. You could ask the other party, or a lawyer, to be sure."
+UNVERIFIED = ("I couldn't confirm an answer from the agreement's own words, so I won't guess. "
+              "Try asking another way, or check with the other party or a lawyer.")
+ESCALATE = "This is important. Consider speaking to a lawyer or a trusted advisor before agreeing."
+OCR_NOTE = "This document was read from a scan or photo, so please check the numbers on screen."
+
+
+class _LLMAnswer(BaseModel):
+    not_found: bool
+    claims: list[Claim]
+    follow_up: Optional[str]
+
+
+class CitedSentence(BaseModel):
+    text: str
+    clause: str
+    page: int
+    citation: str
+    clause_title: Optional[str] = None
+
+
+class AnswerResult(BaseModel):
+    kind: str = "answer"
+    question: str
+    not_found: bool = False
+    sentences: list[CitedSentence] = Field(default_factory=list)
+    spoken: str
+    display_numbers: list[str] = Field(default_factory=list)
+    escalate: bool = False
+    notices: list[str] = Field(default_factory=list)
+    follow_up: Optional[str] = None
+    retrieved: list[str] = Field(default_factory=list)
+    verification: list[dict] = Field(default_factory=list)
+
+
+_NUMBER_DISPLAY = re.compile(
+    r"(?:Rs\.?|INR|₹)\s?\d(?:[\d,]*\d)?(?:\.\d+)?(?:\s*(?:lakh|crore))?"
+    r"|\d+(?:\.\d+)?\s?%"
+    r"|\b\d+\s+(?:days?|weeks?|months?|years?|instalments?|installments?)\b"
+    r"|\b\d{1,2}(?:st|nd|rd|th)\b",
+    re.IGNORECASE,
+)
+_LOWER_OK = {"the", "you", "your", "if", "there", "it", "this", "either", "a", "an", "rent", "any",
+             "both", "each", "all", "no", "only", "interest", "prepayment", "work", "money", "they"}
+
+
+def display_numbers(texts: list[str]) -> list[str]:
+    out: list[str] = []
+    for t in texts:
+        for m in _NUMBER_DISPLAY.findall(t):
+            m = m.strip()
+            if m not in out:
+                out.append(m)
+    return out
+
+
+def _spoken_ref(c: Clause) -> str:
+    return "the opening section" if c.clause_id == "preamble" else f"clause {c.clause_id}"
+
+
+def to_sentences(claims: list[Claim], doc: IngestedDocument) -> list[CitedSentence]:
+    out = []
+    for cl in claims:
+        c = doc.clause(cl.source_clause)
+        out.append(CitedSentence(text=cl.text.strip(), clause=c.clause_id, page=c.page_start,
+                                 citation=c.citation, clause_title=c.title))
+    return out
+
+
+def speak_sentences(sentences: list[CitedSentence], doc: IngestedDocument) -> str:
+    parts, last = [], None
+    for s in sentences:
+        text = s.text
+        if s.clause != last:
+            first = text.split(" ", 1)[0].lower().strip(",")
+            if first in _LOWER_OK:
+                text = text[0].lower() + text[1:]
+            text = f"According to {_spoken_ref(doc.clause(s.clause))}, {text}"
+        parts.append(text)
+        last = s.clause
+    return " ".join(parts)
+
+
+def needs_escalation(clause_ids: list[str], analysis: Optional[Analysis]) -> bool:
+    if analysis is None:
+        return False
+    flagged = {f.clause: f for f in analysis.flags}
+    return any(cid in flagged and (flagged[cid].escalate or flagged[cid].severity == "red") for cid in clause_ids)
+
+
+def answer_question(question: str, doc: IngestedDocument, index: ClauseIndex,
+                    analysis: Optional[Analysis], provider: Provider) -> AnswerResult:
+    retrieved = index.retrieve(question)
+    user = (f"DOCUMENT CONTEXT (only these clauses):\n{clauses_context(retrieved)}\n\n"
+            f"QUESTION: {mask(question)}")
+    raw = provider.complete_json(f"{RUNTIME_SYSTEM_PROMPT}\n\n{ANSWER_CONTRACT}", user,
+                                 strict_schema(_LLMAnswer), "cited_answer")
+    out = _LLMAnswer.model_validate(raw)
+    notices = [OCR_NOTE] if doc.used_ocr else []
+    base = dict(question=question, retrieved=[c.clause_id for c in retrieved], notices=notices)
+
+    if out.not_found or not out.claims:
+        return AnswerResult(**base, not_found=True, spoken=NOT_FOUND)
+
+    kept, report = verify_claims(out.claims, retrieved, provider)
+    if not kept:
+        return AnswerResult(**base, not_found=True, spoken=UNVERIFIED, verification=report)
+
+    sentences = to_sentences(kept, doc)
+    escalate = needs_escalation([s.clause for s in sentences], analysis)
+    spoken = speak_sentences(sentences, doc)
+    if escalate:
+        spoken += " " + ESCALATE
+    if out.follow_up:
+        spoken += " " + out.follow_up
+    return AnswerResult(**base, sentences=sentences, spoken=spoken,
+                        display_numbers=display_numbers([s.text for s in sentences]),
+                        escalate=escalate, follow_up=out.follow_up, verification=report)

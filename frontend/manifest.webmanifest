@@ -1,0 +1,10 @@
+{
+  "name": "SaySure",
+  "short_name": "SaySure",
+  "description": "Talk to your agreement: hear what it says, what you pay, and what to watch out for.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#EDF1E8",
+  "theme_color": "#1E2A5E",
+  "icons": [{ "src": "/static/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }]
+}

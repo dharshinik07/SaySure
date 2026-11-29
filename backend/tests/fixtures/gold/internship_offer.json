@@ -1,0 +1,5 @@
+{
+  "document_type": "employment",
+  "risk_clauses": ["3", "4", "5"],
+  "amounts": [["2", 25000], ["3", 150000]]
+}

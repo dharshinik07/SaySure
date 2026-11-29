@@ -1,0 +1,98 @@
+"""OpenAI provider using only the Python standard library (no SDK needed).
+
+- Chat Completions with response_format=json_schema (strict) for extraction,
+  briefing, answers and verification.
+- Whisper (audio/transcriptions) for speech-to-text.
+- Audio speech endpoint for spoken replies.
+The API key comes from the OPENAI_API_KEY environment variable only.
+"""
+from __future__ import annotations
+
+import json
+import urllib.error
+import urllib.request
+import uuid
+from typing import Optional
+
+from app.config import settings
+from app.llm.base import ProviderError
+
+
+class OpenAIProvider:
+    name = "openai"
+
+    def __init__(self, api_key: str, base_url: str = settings.openai_base_url):
+        if not api_key:
+            raise ValueError("OPENAI_API_KEY is not set")
+        self._key = api_key
+        self._base = base_url.rstrip("/")
+
+    # -- HTTP helpers --------------------------------------------------------
+    def _post(self, path: str, body: bytes, content_type: str) -> bytes:
+        req = urllib.request.Request(
+            f"{self._base}{path}", data=body, method="POST",
+            headers={"Authorization": f"Bearer {self._key}", "Content-Type": content_type},
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=settings.request_timeout_s) as resp:
+                return resp.read()
+        except urllib.error.HTTPError as e:
+            detail = ""
+            try:
+                detail = json.loads(e.read().decode()).get("error", {}).get("message", "")
+            except Exception:
+                pass
+            if e.code == 401:
+                raise ProviderError("OpenAI rejected the API key. Check OPENAI_API_KEY.") from e
+            if e.code == 429:
+                raise ProviderError("OpenAI rate limit or quota reached. Try again shortly.") from e
+            raise ProviderError(f"OpenAI error {e.code}: {detail or e.reason}") from e
+        except (urllib.error.URLError, TimeoutError) as e:
+            raise ProviderError(f"Could not reach OpenAI: {getattr(e, 'reason', e)}") from e
+
+    # -- Provider interface --------------------------------------------------
+    def complete_json(self, system: str, user: str, schema: dict, schema_name: str,
+                      small: bool = False) -> dict:
+        payload = {
+            "model": settings.llm_small_model if small else settings.llm_model,
+            "temperature": 0,
+            "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
+            "response_format": {
+                "type": "json_schema",
+                "json_schema": {"name": schema_name, "strict": True, "schema": schema},
+            },
+        }
+        raw = self._post("/chat/completions", json.dumps(payload).encode(), "application/json")
+        try:
+            msg = json.loads(raw)["choices"][0]["message"]
+            if msg.get("refusal"):
+                raise ProviderError(f"The model declined: {msg['refusal']}")
+            return json.loads(msg["content"])
+        except (KeyError, IndexError, json.JSONDecodeError) as e:
+            raise ProviderError("OpenAI returned an unexpected response.") from e
+
+    def transcribe(self, audio: bytes, filename: str, prompt: Optional[str] = None) -> str:
+        boundary = uuid.uuid4().hex
+        fields = {"model": settings.asr_model, "language": "en", "response_format": "json"}
+        if prompt:
+            fields["prompt"] = prompt
+        parts = []
+        for k, v in fields.items():
+            parts.append(f'--{boundary}\r\nContent-Disposition: form-data; name="{k}"\r\n\r\n{v}\r\n'.encode())
+        parts.append(
+            f'--{boundary}\r\nContent-Disposition: form-data; name="file"; filename="{filename}"\r\n'
+            f"Content-Type: application/octet-stream\r\n\r\n".encode() + audio + b"\r\n"
+        )
+        parts.append(f"--{boundary}--\r\n".encode())
+        raw = self._post("/audio/transcriptions", b"".join(parts), f"multipart/form-data; boundary={boundary}")
+        try:
+            return json.loads(raw)["text"].strip()
+        except (KeyError, json.JSONDecodeError) as e:
+            raise ProviderError("Whisper returned an unexpected response.") from e
+
+    def speak(self, text: str, slow: bool = False) -> tuple[bytes, str]:
+        payload = {
+            "model": settings.tts_model, "voice": settings.tts_voice, "input": text[:4000],
+            "response_format": "mp3", "speed": 0.8 if slow else 1.0,
+        }
+        return self._post("/audio/speech", json.dumps(payload).encode(), "application/json"), "audio/mpeg"
