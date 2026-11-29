@@ -17,6 +17,12 @@ from app.qa.retrieve import ClauseIndex
 from app.qa.verify import Claim, verify_claims
 
 NOT_FOUND = "This agreement does not mention that. You could ask the other party, or a lawyer, to be sure."
+NOT_FOUND_DOC = "This document does not mention that."
+
+
+def not_found_text(doc: IngestedDocument) -> str:
+    from app.analysis.classify import looks_like_agreement
+    return NOT_FOUND if looks_like_agreement(doc) else NOT_FOUND_DOC
 UNVERIFIED = ("I couldn't confirm an answer from the agreement's own words, so I won't guess. "
               "Try asking another way, or check with the other party or a lawyer.")
 ESCALATE = "This is important. Consider speaking to a lawyer or a trusted advisor before agreeing."
@@ -41,6 +47,7 @@ class CitedSentence(BaseModel):
     page: int
     citation: str
     clause_title: Optional[str] = None
+    label: str = "Clause"
 
 
 class AnswerResult(BaseModel):
@@ -49,6 +56,7 @@ class AnswerResult(BaseModel):
     not_found: bool = False
     sentences: list[CitedSentence] = Field(default_factory=list)
     spoken: str
+    say: list[str] = Field(default_factory=list)  # spoken line per sentence (+ any closing lines), for highlighting
     display_numbers: list[str] = Field(default_factory=list)
     escalate: bool = False
     notices: list[str] = Field(default_factory=list)
@@ -80,7 +88,7 @@ def display_numbers(texts: list[str]) -> list[str]:
 
 
 def _spoken_ref(c: Clause) -> str:
-    return "the opening section" if c.clause_id == "preamble" else f"clause {c.clause_id}"
+    return c.ref
 
 
 def to_sentences(claims: list[Claim], doc: IngestedDocument) -> list[CitedSentence]:
@@ -88,11 +96,16 @@ def to_sentences(claims: list[Claim], doc: IngestedDocument) -> list[CitedSenten
     for cl in claims:
         c = doc.clause(cl.source_clause)
         out.append(CitedSentence(text=cl.text.strip(), clause=c.clause_id, page=c.page_start,
-                                 citation=c.citation, clause_title=c.title))
+                                 citation=c.citation, clause_title=c.title, label=c.label))
     return out
 
 
 def speak_sentences(sentences: list[CitedSentence], doc: IngestedDocument) -> str:
+    return " ".join(say_parts(sentences, doc))
+
+
+def say_parts(sentences: list[CitedSentence], doc: IngestedDocument) -> list[str]:
+    """One spoken line per sentence; the first sentence from each clause names it."""
     parts, last = [], None
     for s in sentences:
         text = s.text
@@ -103,7 +116,7 @@ def speak_sentences(sentences: list[CitedSentence], doc: IngestedDocument) -> st
             text = f"According to {_spoken_ref(doc.clause(s.clause))}, {text}"
         parts.append(text)
         last = s.clause
-    return " ".join(parts)
+    return parts
 
 
 def needs_escalation(clause_ids: list[str], analysis: Optional[Analysis]) -> bool:
@@ -129,7 +142,7 @@ def answer_question(question: str, doc: IngestedDocument, index: ClauseIndex,
         return AnswerResult(**base, kind="clarify", clarify=c, spoken=c.question)
 
     if out.not_found or not out.claims:
-        return AnswerResult(**base, not_found=True, spoken=NOT_FOUND)
+        return AnswerResult(**base, not_found=True, spoken=not_found_text(doc))
 
     kept, report = verify_claims(out.claims, retrieved, provider)
     if not kept:
@@ -137,11 +150,8 @@ def answer_question(question: str, doc: IngestedDocument, index: ClauseIndex,
 
     sentences = to_sentences(kept, doc)
     escalate = needs_escalation([s.clause for s in sentences], analysis)
-    spoken = speak_sentences(sentences, doc)
-    if escalate:
-        spoken += " " + ESCALATE
-    if out.follow_up:
-        spoken += " " + out.follow_up
-    return AnswerResult(**base, sentences=sentences, spoken=spoken,
+    say = say_parts(sentences, doc) + ([ESCALATE] if escalate else []) + ([out.follow_up] if out.follow_up else [])
+    spoken = " ".join(say)
+    return AnswerResult(**base, sentences=sentences, spoken=spoken, say=say,
                         display_numbers=display_numbers([s.text for s in sentences]),
                         escalate=escalate, follow_up=out.follow_up, verification=report)

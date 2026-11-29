@@ -12,6 +12,8 @@ def ingest(filename: str, data: bytes) -> IngestedDocument:
     numbered = [c for c in clauses if c.clause_id != "preamble"]
     if not numbered:
         warnings.append("No numbered clauses found. Answers will cite page numbers only.")
+    elif all(c.label == "Section" for c in numbered):
+        warnings.append("This document has no numbered clauses, so SaySure split it into sections by its headings.")
     for c in clauses:
         for ref in c.unresolved_references:
             warnings.append(f"Clause {c.clause_id} mentions Clause {ref}, which is not in this document.")

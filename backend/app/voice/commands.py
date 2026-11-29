@@ -64,11 +64,11 @@ def find_topic_clause(phrase: str, doc: IngestedDocument) -> Optional[Clause]:
 
 def clause_reading(c: Clause, doc: IngestedDocument, limit: int = 1200) -> str:
     """What to say when reading a clause aloud. Heading-only clauses read their sub-clauses."""
-    name = "The opening section" if c.clause_id == "preamble" else f"Clause {c.clause_id}" + (f", {c.title}" if c.title else "")
+    name = c.name + (f", {c.title}" if c.title and c.clause_id != "preamble" else "")
     body = c.text
     if not body:
         kids = [k for k in doc.clauses if k.parent_id == c.clause_id]
-        body = " ".join(f"Clause {k.clause_id}: {k.text}" for k in kids)
+        body = " ".join(f"{k.name}: {k.text}" for k in kids)
     return f"{name}. {body}"[:limit]
 
 
@@ -101,7 +101,8 @@ def parse_command(text: str, doc: IngestedDocument, current: Optional[str], hist
     if m:
         c = doc.clause(m.group(1))
         if c is None:
-            return {"kind": "message", "spoken": f"This agreement does not have a clause {m.group(1)}."}
+            word = doc.clauses[-1].label.lower() if doc.clauses else "clause"
+            return {"kind": "message", "spoken": f"This document does not have a {word} {m.group(1)}."}
         return _nav(c, doc, read=True, slow=slow, history=history, current=current)
 
     for pat in (_NAV, _WHAT_ABOUT):

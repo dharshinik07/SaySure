@@ -10,17 +10,26 @@ page as proof. SaySure explains; it is not legal advice.
 
 ## The core voice flow (works end to end)
 
-1. Upload a PDF or photo of the agreement, or tap one of the three built-in samples.
-2. SaySure shows what it read (type, pages, numbered clauses) so you can check it.
-3. Tap **Explain it to me** to hear a briefing: what it is, what you pay, what you must do, how it
-   ends, and the top risks (red, amber or green).
-4. Tap the mic and ask. Numbers, amounts and dates are **read back first** ("I heard four months.
+1. **Upload** a PDF or photo, or tap one of three built-in samples. A reading screen shows real
+   progress: pages read, clauses found (or sections, for documents without numbered clauses), and risks checked.
+2. **SaySure starts talking by itself.** A "now speaking" player shows each sentence in large type with
+   its clause chip ("Clause 3.1, p. 1") while it is spoken. Key amounts light up, and the written transcript
+   highlights along. Controls: play/pause, previous/next sentence and **Slower**. Tap any sentence to replay from it.
+3. **Ask out loud.** Tap the mic. Numbers, amounts and dates are **read back first** ("I heard four months.
    Is that right?"). Answer by saying "yes"/"no" (also "haan", "aama", "illa", "nahi") or tap.
-5. The answer is spoken and shown with clause chips ("Clause 6.3, p. 2") that open the exact text.
-   If the agreement doesn't cover it: "This agreement does not mention that." Serious clauses
-   (guarantees, big amounts, forfeiture) get a "consider speaking to a lawyer" prompt.
-6. Say "skip to payment terms", "read clause 6.3 slowly", "next clause", "go back", "repeat that"
-   or "stop". Tapping the mic while SaySure is talking interrupts it.
+4. The answer is spoken sentence by sentence and highlighted, with clause chips that open the exact text.
+   If the document doesn't cover it: "This agreement does not mention that." Ambiguous questions get tappable
+   choices (AI mode). Serious clauses get a "consider speaking to a lawyer" prompt.
+5. Say "skip to payment terms", "read clause 6.3 slowly", "next clause", "go back", "repeat that" or "stop".
+   Tapping the mic while SaySure is talking interrupts it.
+6. **End session** deletes the document.
+
+**Any document, not only agreements.** Documents without numbered clauses (reports, notices, letters) are split
+into titled sections by their headings and explained section by section, with "Section 2, p. 1" citations.
+SaySure says plainly when a document doesn't look like an agreement.
+
+**Never a dead end.** If OpenAI fails (quota, rate limit, network), SaySure switches to basic mode
+automatically and says why: briefings, answers, voice input and speech keep working.
 
 ## Two modes, no secret keys needed
 
@@ -76,8 +85,8 @@ and restart. Model names are configurable in `.env`.
 ```bash
 cd backend
 pip install -r requirements-dev.txt && playwright install chromium
-pytest                              # 86 unit + API tests
-python -m tests.e2e.run_e2e         # 35 browser checks through the running app (both modes)
+pytest                              # 93 unit + API tests
+python -m tests.e2e.run_e2e         # 48 browser checks through the running app (both modes)
 python scripts/eval_extraction.py   # risk-flag / extraction evaluation vs. gold labels
 ```
 

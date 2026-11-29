@@ -69,7 +69,22 @@ def extract_image(data: bytes) -> tuple[list[PageText], list[str]]:
     return [PageText(page=1, text=text, source="ocr")], warnings
 
 
+_CID = re.compile(r"\(cid:\d+\)")
+
+
+def _clean(pages: list[PageText]) -> list[PageText]:
+    """pdfplumber writes unknown glyphs (usually bullets) as '(cid:127)'."""
+    for p in pages:
+        p.text = _CID.sub("•", p.text)
+    return pages
+
+
 def extract(filename: str, data: bytes) -> tuple[list[PageText], list[str]]:
+    pages, warnings = _extract(filename, data)
+    return _clean(pages), warnings
+
+
+def _extract(filename: str, data: bytes) -> tuple[list[PageText], list[str]]:
     if data[:4] == PDF_MAGIC:
         return extract_pdf(data)
     if filename.lower().endswith(IMAGE_EXTS):

@@ -45,6 +45,14 @@ Sections, each with at most 2 claims (one short sentence each, one clause each):
 Leave a section empty if the document does not cover it. Do not include risks (shown separately).
 Claims follow the same rules: no clause numbers inside text, source_clause exactly as labelled, amounts exactly as written."""
 
+DOC_BRIEFING_CONTRACT = """This document is not an agreement (for example a report, notice or letter).
+Write a spoken overview of about 60 seconds:
+1. what_it_is: what the document is and its purpose (at most 2 claims).
+2. key_points: the most important points, in the document's order (at most 4 claims).
+3. conclusions: conclusions, decisions, requests or next steps it states (at most 2 claims).
+Leave a part empty if the document does not cover it. Same claim rules: one short sentence per claim,
+no section numbers inside the text, source_clause exactly as labelled, numbers exactly as written."""
+
 VERIFY_SYSTEM = """You check claims against the exact clause text they cite.
 A claim is supported only if the cited text clearly states it (simple rewording into plain English is fine).
 It is NOT supported if it adds facts, numbers, dates, conditions or conclusions that the cited text does not state.

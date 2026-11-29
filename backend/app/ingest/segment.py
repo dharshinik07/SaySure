@@ -143,6 +143,11 @@ def segment(pages: list[PageText]) -> list[Clause]:
         ))
         ids.add(r["clause_id"])
 
+    if not any(c.clause_id != "preamble" for c in clauses):
+        parts = segment_parts(pages)
+        if len([c for c in parts if c.clause_id != "preamble"]) >= 2:
+            return parts
+
     for c in clauses:
         if c.clause_id != "preamble":
             parts = c.clause_id.split(".")
@@ -157,4 +162,114 @@ def segment(pages: list[PageText]) -> list[Clause]:
                 continue
             (c.references if ref in ids else c.unresolved_references).append(ref)
 
+    return clauses
+
+
+# ---------------------------------------------------------------------------
+# Documents without numbered clauses (reports, notices, policies written as prose):
+# split by headings ("Problem Statement", "RESEARCH GAPS:", "Introduction"), or
+# into ~120-word passages when there are no headings. Each part is a citable
+# "Section N" with its title and page.
+# ---------------------------------------------------------------------------
+
+_BULLET = re.compile(r"^[•●▪\-\*–•·]\s*")
+_HEAD_COLON = re.compile(r"^([A-Z][\w&/()' -]{2,60}?):\s*(.*)$")
+_SMALL = {"a", "an", "and", "as", "at", "by", "for", "from", "in", "of", "on", "or", "the", "to", "vs", "with"}
+MAX_PART_WORDS = 220
+_SECTION_WORD = re.compile(r"^(abstract|introduction|background|overview|summary|problem|objectives?|scope|"
+                           r"method(s|ology)?|approach|results?|findings|discussion|existing|related|literature|"
+                           r"research|proposed|solution|impact|benefits?|conclusions?|recommendations?|"
+                           r"references|appendix|purpose|eligibility|terms|definitions|contact)\b", re.I)
+
+
+def _is_heading(line: str) -> bool:
+    if _BULLET.match(line) or len(line) > 80:
+        return False
+    words = line.rstrip(":").split()
+    if not 1 <= len(words) <= 9 or line.endswith((".", ",", ";")):
+        return False
+    letters = [ch for ch in line if ch.isalpha()]
+    if not letters or not line[0].isupper():
+        return False
+    if all(ch.isupper() for ch in letters):
+        return True
+    caps = [w for w in words if w.lower() not in _SMALL]
+    title_case = caps and sum(w[0].isupper() or not w[0].isalpha() for w in caps) / len(caps) >= 0.75
+    return bool(title_case or line.endswith(":"))
+
+
+def _chunk(words: list[str], size: int = MAX_PART_WORDS) -> list[str]:
+    out, cur = [], []
+    for w in words:
+        cur.append(w)
+        if len(cur) >= size * 0.6 and w.endswith((".", "?", "!")):
+            out.append(" ".join(cur)); cur = []
+        elif len(cur) >= size * 1.4:
+            out.append(" ".join(cur)); cur = []
+    if cur:
+        out.append(" ".join(cur))
+    return out
+
+
+def segment_parts(pages: list[PageText]) -> list[Clause]:
+    blocks: list[dict] = []          # {"title", "lines", "page_start", "page_end"}
+    cur = {"title": None, "lines": [], "page_start": None, "page_end": None}
+
+    def start(title, page):
+        nonlocal cur
+        blocks.append(cur)
+        cur = {"title": title, "lines": [], "page_start": page, "page_end": page}
+
+    for page in pages:
+        for line in page.text.splitlines():
+            line = line.strip()
+            if not line or _PAGE_FURNITURE.match(line):
+                continue
+            m = _HEAD_COLON.match(line)
+            if m and len(m.group(1).split()) <= 5 and _is_heading(m.group(1)):
+                start(m.group(1).strip(), page.page)
+                if m.group(2):
+                    cur["lines"].append(m.group(2))
+                continue
+            if (_is_heading(line) and cur["title"] and len(cur["lines"]) == 1 and not blocks[1:]
+                    and len(cur["lines"][0].split()) <= 14 and not cur["lines"][0].endswith((".", ";"))
+                    and not _SECTION_WORD.match(line)):
+                cur["lines"][0] += " " + line  # "Survey: Mobile Health Record" + "Companion for ..." (wrapped title)
+                continue
+            if _is_heading(line):
+                # A title that wraps onto a second line continues the same heading,
+                # unless the line is a standard section name ("Introduction").
+                if cur["title"] and not cur["lines"] and not _SECTION_WORD.match(line):
+                    cur["title"] = f"{cur['title']} {line.rstrip(':').strip()}"
+                    continue
+                start(line.rstrip(":").strip(), page.page)
+                continue
+            cur["lines"].append(line)
+            cur["page_start"] = cur["page_start"] or page.page
+            cur["page_end"] = page.page
+    blocks.append(cur)
+    blocks = [b for b in blocks if b["lines"] or b["title"]]
+
+    clauses: list[Clause] = []
+    # The first short block (usually the document's title) is the opening, not a section.
+    if len(blocks) > 1:
+        first = blocks[0]
+        body = " ".join(first["lines"])
+        if len(f"{first['title'] or ''} {body}".split()) < 30:
+            blocks.pop(0)
+            text = f"{first['title']}: {body}" if first["title"] and body else (first["title"] or body)
+            ps = first["page_start"] or 1
+            clauses.append(Clause(clause_id="preamble", title=None, text=text, page_start=ps, page_end=ps))
+    n = 0
+    for b in blocks:
+        text = " ".join(b["lines"]).strip()
+        if not text:
+            continue
+        pieces = _chunk(text.split()) if len(text.split()) > MAX_PART_WORDS * 1.4 else [text]
+        for i, piece in enumerate(pieces):
+            n += 1
+            title = b["title"] if i == 0 or not b["title"] else f"{b['title']} (continued)"
+            ps = b["page_start"] or 1
+            clauses.append(Clause(clause_id=str(n), title=title, text=piece, page_start=ps,
+                                  page_end=b["page_end"] or ps, label="Section"))
     return clauses

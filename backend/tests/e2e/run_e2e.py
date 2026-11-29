@@ -1,8 +1,11 @@
 """Browser end-to-end tests through the running SaySure web app (Playwright).
 
 Starts two servers itself:
-  :8765  the real app, no API key (what you get before adding OPENAI_API_KEY)
+  :8765  the real app, no API key (what a judge gets out of the box)
   :8766  the real app + scripted TEST provider (exercises AI screens offline)
+
+A test speech voice is installed in the page: it records what SaySure says and
+"finishes" each sentence after 250 ms, so the spoken briefing can be verified.
 
 Usage (from backend/):  python -m tests.e2e.run_e2e  [--shots DIR]
 Needs: pip install playwright && playwright install chromium
@@ -10,6 +13,7 @@ Needs: pip install playwright && playwright install chromium
 from __future__ import annotations
 
 import argparse
+import re
 import os
 import subprocess
 import sys
@@ -22,6 +26,20 @@ from playwright.sync_api import expect, sync_playwright
 BACKEND = Path(__file__).resolve().parents[2]
 FIX = BACKEND / "tests" / "fixtures"
 results: list[tuple[str, bool, str]] = []
+
+FAKE_SPEECH = """
+window.__spoken = [];
+class FakeUtterance { constructor(t) { this.text = t; this.rate = 1; this.lang = ''; } }
+window.SpeechSynthesisUtterance = FakeUtterance;
+const synth = {
+  _t: null,
+  getVoices() { return [{ lang: 'en-IN', name: 'Test voice' }]; },
+  speak(u) { window.__spoken.push({ text: u.text, rate: u.rate }); this._t = setTimeout(() => u.onend && u.onend({}), 250); },
+  cancel() { clearTimeout(this._t); },
+  pause() {}, resume() {}, addEventListener() {},
+};
+Object.defineProperty(window, 'speechSynthesis', { value: synth, configurable: true });
+"""
 
 
 def check(name: str, fn) -> None:
@@ -47,6 +65,15 @@ def start(cmd: list[str], port: int) -> subprocess.Popen:
     raise RuntimeError(f"server on {port} did not start: {p.stderr.read().decode()[-500:]}")
 
 
+def spoken(page) -> list[str]:
+    return [x["text"] for x in page.evaluate("window.__spoken")]
+
+
+def ask(page, text):
+    page.fill("#ask-input", text)
+    page.press("#ask-input", "Enter")
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--shots", default="/tmp/saysure-shots")
@@ -63,145 +90,170 @@ def main() -> int:
                                                "--autoplay-policy=no-user-gesture-required"])
             ctx = browser.new_context(viewport={"width": 390, "height": 844}, device_scale_factor=2,
                                       permissions=["microphone"])
+            ctx.add_init_script(FAKE_SPEECH)
             page = ctx.new_page()
-            # Expected HTTP statuses (e.g. 503 "needs a key") are logged by Chrome as
-            # "Failed to load resource"; those are not script errors.
+            # Expected HTTP statuses are logged by Chrome as "Failed to load resource"; not script errors.
             page.on("console", lambda m: m.type == "error" and "fonts.g" not in m.text
                     and "Failed to load resource" not in m.text and errors.append(m.text))
             page.on("pageerror", lambda e: errors.append(str(e)))
 
-            # ---------------- A. No API key (what a judge gets out of the box) ----------------
-            base = "http://127.0.0.1:8765"
-            page.goto(base)
+            # ================= A. No API key (what a judge gets out of the box) =================
+            page.goto("http://127.0.0.1:8765")
             page.screenshot(path=shots / "01-upload.png", full_page=True)
-            check("A1 upload screen loads with sample agreements",
-                  lambda: expect(page.get_by_role("button", name="Shop loan")).to_be_visible())
+            check("A1 upload screen with one-tap samples", lambda: expect(page.get_by_role("button", name="PG rental agreement")).to_be_visible())
 
-            page.get_by_role("button", name="Shop loan").click()
-            check("A2 one-tap sample opens the check-text screen",
-                  lambda: expect(page.get_by_role("heading", name="Check what we read")).to_be_visible(timeout=15000))
-            check("A3 type, pages and clauses detected",
-                  lambda: expect(page.locator("#review-meta")).to_contain_text("2 pages, 11 numbered clauses. It looks like a loan agreement."))
-            check("A4 explains basic mode", lambda: expect(page.locator("#review-status")).to_contain_text("Basic mode"))
-            page.locator("details.outline summary").click()
-            page.screenshot(path=shots / "02-review.png", full_page=True)
-
-            page.get_by_role("button", name="Explain it to me").click()
-            check("A5 basic-mode briefing quotes cited clauses",
-                  lambda: expect(page.locator("#panel-briefing")).to_contain_text("The Borrower shall repay in 36 monthly instalments of Rs. 18,076"))
-            check("A6 mode badge shown", lambda: expect(page.locator(".mode.basic")).to_be_visible())
-            page.screenshot(path=shots / "03-briefing-basic.png", full_page=True)
+            page.route("**/analyze", lambda r: (time.sleep(0.8), r.continue_()))
+            page.get_by_role("button", name="PG rental agreement").click()
+            check("A2 reading screen shows real progress",
+                  lambda: expect(page.locator('[data-step="split"]')).to_contain_text("Found 22 numbered clauses"))
+            page.screenshot(path=shots / "02-reading.png")
+            page.unroute("**/analyze")
+            check("A3 briefing player opens by itself", lambda: expect(page.locator("#player")).to_be_visible(timeout=15000))
+            check("A4 briefing starts speaking with no extra tap",
+                  lambda: page.wait_for_function("window.__spoken.length >= 3", timeout=8000))
+            check("A5 first words are the overview", lambda: spoken(page)[0] == "This looks like a rental agreement." or (_ for _ in ()).throw(AssertionError(spoken(page)[:2])))
+            check("A6 transcript highlights the sentence being spoken", lambda: expect(page.locator(".seg.speaking")).to_have_count(1))
+            check("A7 key number lights up while spoken",
+                  lambda: page.wait_for_function("document.querySelector('[data-num=\"Rs. 12,500\"]')?.classList.contains('lit') || window.__spoken.some(s => s.text.includes('12,500'))", timeout=8000))
+            page.click("#p-play")  # pause
+            n = len(spoken(page))
+            page.wait_for_timeout(700)
+            check("A8 pause stops the briefing", lambda: (len(spoken(page)) == n and not page.locator("#player.is-playing").count()) or (_ for _ in ()).throw(AssertionError("still speaking")))
+            before = page.locator("#player-count").inner_text()
+            page.click("#p-next")
+            check("A9 next moves to the following sentence", lambda: expect(page.locator("#player-count")).not_to_have_text(before))
+            page.click("#p-speed")
+            page.wait_for_timeout(400)
+            check("A10 'Slower' speaks at a slower rate", lambda: page.evaluate("window.__spoken[window.__spoken.length-1].rate") < 0.9 or (_ for _ in ()).throw(AssertionError("rate")))
+            page.click("#p-speed")
+            page.screenshot(path=shots / "03-player.png")
+            check("A11 'what we read' and the missing-clause warning are shown",
+                  lambda: (expect(page.locator("#read-summary")).to_contain_text("3 pages, 22 clauses"),
+                           expect(page.locator("#doc-warnings")).to_contain_text("Clause 7.1 mentions Clause 9")))
             page.get_by_role("tab", name="Risks").click()
-            check("A7 rule-based risks: personal guarantee is red with a lawyer prompt",
-                  lambda: expect(page.locator(".risk[data-sev='red']").filter(has_text="Clause 5, p. 2")).to_contain_text("talking to a lawyer"))
-            page.get_by_role("tab", name="What you owe").click()
-            check("A8 obligations from the agreement's own words",
-                  lambda: expect(page.locator("#panel-obligations")).to_contain_text("36 monthly instalments"))
+            check("A12 risks: forfeiture in Clause 6.3 is red", lambda: expect(page.locator(".risk[data-sev='red']").first).to_contain_text("Clause 6.3, p. 2"))
 
-            page.fill("#ask-input", "Can I pay off early?")
-            page.press("#ask-input", "Enter")
-            check("A9 no-key answer quotes Clause 4", lambda: expect(page.locator(".a").last).to_contain_text("Clause 4, p. 2"))
-            page.fill("#ask-input", "skip to the guarantee section")
-            page.press("#ask-input", "Enter")
-            check("A10 navigation: skip to guarantee -> Clause 5",
-                  lambda: expect(page.locator("#clause-5")).to_have_class("clause current"))
-            page.fill("#ask-input", "read clothes seven slowly")
-            page.press("#ask-input", "Enter")
-            check("A11 misheard 'clothes seven' still goes to Clause 7",
-                  lambda: expect(page.locator("#clause-7")).to_have_class("clause current"))
-            page.fill("#ask-input", "go back")
-            page.press("#ask-input", "Enter")
-            check("A12 'go back' returns to Clause 5", lambda: expect(page.locator("#clause-5")).to_have_class("clause current"))
+            ask(page, "If I leave after four months, what do I pay?")
+            ans = page.locator(".a").last
+            check("A13 no-key answer quotes Clause 6.3", lambda: expect(ans).to_contain_text("Clause 6.3, p. 2"))
+            check("A14 the answer is spoken, starting with its clause",
+                  lambda: page.wait_for_function("window.__spoken.some(s => s.text.startsWith('Clause 6.3 says:'))", timeout=5000))
+            page.screenshot(path=shots / "04-answer.png")
+            ask(page, "skip to payment terms")
+            check("A15 'skip to payment terms' goes to Clause 3", lambda: expect(page.locator("#clause-3")).to_have_class("clause current"))
+            ask(page, "read clothes six point three slowly")
+            check("A16 misheard 'clothes six point three' still reaches Clause 6.3", lambda: expect(page.locator("#clause-6\\.3")).to_have_class(re.compile(r"\bcurrent\b")))
+            ask(page, "go back")
+            check("A17 'go back' returns to Clause 3", lambda: expect(page.locator("#clause-3")).to_have_class("clause current"))
 
-            # Voice in basic mode: browser speech result -> read-back -> spoken "yes" -> answer
-            page.evaluate("window.Voice.handleHeard('what if I miss two EMIs in 3 months', null)")
             page.evaluate("""fetch('/api/readback',{method:'POST',headers:{'Content-Type':'application/json'},
-                body:JSON.stringify({text:'what if I miss an e m i for 3 months'})}).then(r=>r.json())
+                body:JSON.stringify({text:'what if I leave after four months'})}).then(r=>r.json())
                 .then(b=>window.Voice.handleHeard(b.text,b.readback))""")
-            check("A13 read-back asks to confirm '3 months'",
-                  lambda: expect(page.locator("#confirm")).to_contain_text("I heard 3 months. Is that right?"))
-            page.screenshot(path=shots / "04-readback-basic.png")
-            page.evaluate("window.Voice.handleHeard('yes', null)")
-            check("A14 spoken 'yes' sends the question; answer cites Clause 7",
-                  lambda: expect(page.locator(".a").last).to_contain_text("Clause 7, p. 2"))
+            check("A18 numbers are read back before answering", lambda: expect(page.locator("#confirm")).to_contain_text("I heard four months. Is that right?"))
+            page.evaluate("window.Voice.handleHeard('haan', null)")
+            check("A19 spoken 'haan' (yes) sends the question", lambda: expect(page.locator(".q").last).to_have_text("what if I leave after four months"))
 
-            # Error recovery: a failed request shows a retry that works
             page.route("**/ask", lambda route: route.fulfill(status=502, content_type="application/json",
                                                              body='{"error": "Something went wrong on my side. Please try once more."}'))
-            page.fill("#ask-input", "What is the interest rate?")
-            page.press("#ask-input", "Enter")
-            check("A15 error shows a Try again button", lambda: expect(page.get_by_role("button", name="Try again")).to_be_visible())
+            ask(page, "How much is rent?")
+            check("A20 an error offers Try again", lambda: expect(page.get_by_role("button", name="Try again")).to_be_visible())
             page.unroute("**/ask")
             page.get_by_role("button", name="Try again").click()
-            check("A16 Try again succeeds", lambda: expect(page.locator(".a").last).to_contain_text("interest rate"))
-            page.screenshot(path=shots / "05-answers-basic.png", full_page=False)
+            check("A21 Try again works", lambda: expect(page.locator(".a").last).to_contain_text("Clause 3.1, p. 1"))
 
             page.get_by_role("button", name="End session").click()
-            check("A17 End session deletes the document",
-                  lambda: expect(page.locator("#upload-status")).to_contain_text("Your document has been deleted"))
+            check("A22 End session deletes the document", lambda: expect(page.locator("#upload-status")).to_contain_text("Your document has been deleted"))
 
-            # ---------------- B. Scripted test provider ----------------
-            base = "http://127.0.0.1:8766"
-            page.goto(base)
+            # A document that is not an agreement and has no numbered clauses
+            page.set_input_files("#file", str(FIX / "unnumbered_report.pdf"))
+            check("A23 report without numbers is split into sections",
+                  lambda: expect(page.locator('[data-step="split"]')).to_contain_text("Split into 7 sections by its headings", timeout=10000))
+            expect(page.locator("#player")).to_be_visible(timeout=15000)
+            check("A24 non-agreement is named and explained honestly",
+                  lambda: (expect(page.locator("#doc-title")).to_contain_text("Document"),
+                           expect(page.locator("#doc-warnings")).to_contain_text("doesn't look like an agreement")))
+            check("A25 briefing goes section by section (no 'What you pay')",
+                  lambda: (expect(page.locator("#panel-briefing")).to_contain_text("Section by section"),
+                           expect(page.locator("#panel-briefing")).not_to_contain_text("What you pay")))
+            check("A26 Risks and What-you-owe tabs are hidden for a report",
+                  lambda: (expect(page.locator("#tab-risks")).to_be_hidden(), expect(page.locator("#tab-obligations")).to_be_hidden()))
+            ask(page, "What is the problem?")
+            check("A27 answers cite sections", lambda: expect(page.locator(".a").last).to_contain_text("Section 2, p. 1"))
+            ask(page, "Can I keep a pet?")
+            check("A28 unrelated question: 'This document does not mention that.'",
+                  lambda: expect(page.locator(".a.notfound").last).to_contain_text("This document does not mention that."))
+            page.screenshot(path=shots / "05-report.png")
+            page.get_by_role("button", name="End session").click()
+            expect(page.locator("#screen-upload")).to_be_visible()
+
+            page.set_input_files("#file", files=[{"name": "notes.txt", "mimeType": "text/plain", "buffer": b"hello"}])
+            check("A29 unsupported file: clear message and a way back",
+                  lambda: (expect(page.locator("#reading-status")).to_contain_text("Upload a PDF or a photo"),
+                           expect(page.get_by_role("button", name="Choose a different file")).to_be_visible()))
+            page.get_by_role("button", name="Choose a different file").click()
+
+            # ================= B. AI mode (scripted test provider) =================
+            page.goto("http://127.0.0.1:8766")
+            page.evaluate("window.__spoken = []")
             page.set_input_files("#file", str(FIX / "rental_agreement.pdf"))
-            expect(page.get_by_role("heading", name="Check what we read")).to_be_visible(timeout=15000)
-            check("B1 warning about the missing Clause 9 is shown",
-                  lambda: expect(page.locator("#review-warnings")).to_contain_text("Clause 7.1 mentions Clause 9"))
-            page.get_by_role("button", name="Explain it to me").click()
-            check("B2 briefing sections render with citations",
-                  lambda: expect(page.locator("#panel-briefing")).to_contain_text("You pay rent of Rs. 12,500 by the 5th of every month."))
-            check("B3 key numbers shown on screen", lambda: expect(page.locator("#panel-briefing .numbers").first).to_contain_text("Rs. 12,500"))
-            check("B4 top risks in briefing (Clause 6.3 red first)",
-                  lambda: expect(page.locator("#panel-briefing .brief-section").last.locator("p").first).to_contain_text("Clause 6.3, p. 2"))
+            expect(page.locator("#player")).to_be_visible(timeout=15000)
+            check("B1 AI mode badge", lambda: expect(page.locator(".mode.ai")).to_be_visible())
+            check("B2 AI briefing in plain words, cited", lambda: expect(page.locator("#panel-briefing")).to_contain_text("You pay rent of Rs. 12,500 by the 5th of every month."))
+            check("B3 player shows the sentence and its clause", lambda: expect(page.locator("#player-cite .cite")).to_be_visible())
             page.screenshot(path=shots / "06-briefing-ai.png", full_page=True)
-
             page.locator("#panel-briefing .cite").first.click()
-            check("B5 citation chip opens the exact clause text",
-                  lambda: expect(page.locator("#clause-dialog")).to_contain_text("This agreement is for 11 months"))
-            page.screenshot(path=shots / "07-clause-dialog.png")
+            check("B4 citation opens the exact clause text", lambda: expect(page.locator("#clause-dialog")).to_contain_text("This agreement is for 11 months"))
             page.get_by_role("button", name="Close").click()
-
             page.get_by_role("tab", name="What you owe").click()
-            check("B6 obligations timeline groups recurring payments",
-                  lambda: expect(page.locator("#panel-obligations")).to_contain_text("Again and again"))
-            page.screenshot(path=shots / "08-owe.png", full_page=True)
+            check("B5 obligations grouped", lambda: expect(page.locator("#panel-obligations")).to_contain_text("Again and again"))
 
-            page.fill("#ask-input", "What happens if I leave early?")
-            page.press("#ask-input", "Enter")
-            ans = page.locator(".a").last
-            check("B7 answer cites Clause 6.3 and 6.2", lambda: (expect(ans).to_contain_text("Clause 6.3, p. 2"), expect(ans).to_contain_text("Clause 6.2, p. 2")))
-            check("B8 verification dropped the computed Rs. 25,000 claim", lambda: expect(ans).not_to_contain_text("25,000"))
-            check("B9 high-risk answer suggests a lawyer", lambda: expect(ans).to_contain_text("speaking to a lawyer"))
-            page.fill("#ask-input", "Can I keep a pet?")
-            page.press("#ask-input", "Enter")
-            check("B10 not-found answer", lambda: expect(page.locator(".a.notfound").last).to_contain_text("This agreement does not mention that."))
-            page.fill("#ask-input", "How much is the deposit?")
-            page.press("#ask-input", "Enter")
-            check("B10b ambiguous question asks which one, with choices",
-                  lambda: expect(page.get_by_role("button", name="How much is the security deposit?")).to_be_visible())
+            ask(page, "What happens if I leave early?")
+            a = page.locator(".a").last
+            check("B6 answer cites Clause 6.3 and 6.2", lambda: (expect(a).to_contain_text("Clause 6.3, p. 2"), expect(a).to_contain_text("Clause 6.2, p. 2")))
+            check("B7 verification dropped the invented Rs. 25,000", lambda: expect(a).not_to_contain_text("25,000"))
+            check("B8 serious clause: lawyer suggestion", lambda: expect(a).to_contain_text("speaking to a lawyer"))
+            ask(page, "Can I keep a pet?")
+            check("B9 not-found answer", lambda: expect(page.locator(".a.notfound").last).to_contain_text("This agreement does not mention that."))
+            ask(page, "How much is the deposit?")
+            check("B10 ambiguous question: asks which one", lambda: expect(page.get_by_role("button", name="How much is the security deposit?")).to_be_visible())
             page.get_by_role("button", name="How much is the security deposit?").click()
-            check("B10c tapping a choice answers it with a citation",
-                  lambda: expect(page.locator(".a").last).to_contain_text("Clause 4.1, p. 2"))
-            page.screenshot(path=shots / "09-answers-ai.png", full_page=False)
+            check("B11 tapping a choice answers it", lambda: expect(page.locator(".a").last).to_contain_text("Clause 4.1, p. 2"))
 
-            # Voice: fake microphone -> Whisper (scripted) -> read-back -> confirm -> answer
             page.locator("#mic").click()
-            check("B11 mic starts listening", lambda: expect(page.locator("#mic")).to_have_attribute("aria-pressed", "true"))
-            page.wait_for_timeout(1500)
-            page.screenshot(path=shots / "10-listening.png")
+            check("B12 mic listens", lambda: expect(page.locator("#mic")).to_have_attribute("aria-pressed", "true"))
+            page.wait_for_timeout(1200)
             page.locator("#mic").click()
-            check("B12 numbers read back for confirmation",
-                  lambda: expect(page.locator("#confirm")).to_contain_text("I heard 4 months and 25,000 rupees. Is that right?", timeout=10000))
-            page.screenshot(path=shots / "11-readback-ai.png")
+            check("B13 Whisper text is read back", lambda: expect(page.locator("#confirm")).to_contain_text("I heard 4 months and 25,000 rupees. Is that right?", timeout=10000))
+            page.screenshot(path=shots / "07-readback-ai.png")
             page.get_by_role("button", name="Yes, ask it").click()
-            check("B13 confirmed voice question is answered with citations",
-                  lambda: expect(page.locator(".a").last).to_contain_text("Clause 6.3, p. 2", timeout=10000))
-            check("B14 spoken reply plays (server speech) with a Stop control",
-                  lambda: expect(page.locator("#stop-speaking")).to_be_visible(timeout=5000))
+            check("B14 confirmed voice question answered", lambda: expect(page.locator(".a").last).to_contain_text("Clause 6.3, p. 2", timeout=10000))
+            check("B15 spoken reply with a Stop control", lambda: expect(page.locator("#stop-speaking")).to_be_visible(timeout=5000))
             page.get_by_role("button", name="Stop speaking").click()
-            check("B15 Stop speaking interrupts", lambda: expect(page.locator("#stop-speaking")).to_be_hidden())
+            check("B16 Stop speaking interrupts", lambda: expect(page.locator("#stop-speaking")).to_be_hidden())
 
-            check("B16 no JavaScript errors in either run", lambda: (_ for _ in ()).throw(AssertionError("; ".join(errors))) if errors else None)
+            # OpenAI quota runs out mid-session: the server answers in basic mode with a notice
+            page.route("**/ask", lambda route: route.fulfill(status=200, content_type="application/json", body=(
+                '{"kind":"answer","question":"q","not_found":false,"sentences":[{"text":"The Tenant shall pay a monthly rent of Rs. 12,500.",'
+                '"clause":"3.1","page":1,"citation":"Clause 3.1, page 1","clause_title":null,"label":"Clause"}],'
+                '"spoken":"Clause 3.1 says: x","say":["Clause 3.1 says: x"],"display_numbers":[],"escalate":false,'
+                '"notices":["AI explanations are unavailable right now (OpenAI rate limit or quota reached). SaySure switched to basic mode."],'
+                '"follow_up":null,"clarify":null,"retrieved":[],"verification":[]}')))
+            ask(page, "How much is rent?")
+            check("B17 AI failure mid-session switches to basic mode visibly",
+                  lambda: (expect(page.locator(".mode.basic")).to_be_visible(), expect(page.locator("#main-notice")).to_contain_text("quota")))
+            page.unroute("**/ask")
+            page.screenshot(path=shots / "08-fallback.png")
+
+            check("B18 no JavaScript errors in either run",
+                  lambda: (_ for _ in ()).throw(AssertionError("; ".join(errors))) if errors else None)
+
+            # Desktop layout smoke check
+            page.set_viewport_size({"width": 1366, "height": 860})
+            page.wait_for_timeout(300)
+            check("C1 desktop: conversation beside the document",
+                  lambda: page.locator(".conversation").bounding_box()["x"] > page.locator("#player").bounding_box()["x"] + 400
+                  or (_ for _ in ()).throw(AssertionError("not side by side")))
+            page.screenshot(path=shots / "09-desktop.png")
             browser.close()
     finally:
         for p in (plain, stub):

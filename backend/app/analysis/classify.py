@@ -40,12 +40,20 @@ class _TypeOut(BaseModel):
 
 def classify_keywords(text: str) -> tuple[DocumentType, float]:
     low = text.lower()
-    scores = {t: sum(len(re.findall(re.escape(k), low)) for k in kws) for t, kws in _KEYWORDS.items()}
+    # word boundary at the start: "intern" must not match "internet", "pg" not "upgrade"
+    scores = {t: sum(len(re.findall(rf"\b{re.escape(k)}", low)) for k in kws) for t, kws in _KEYWORDS.items()}
     best = max(scores, key=scores.get)
     total = sum(scores.values())
     if scores[best] < 3:
         return DocumentType.other, 0.0
     return best, scores[best] / total
+
+
+_AGREEMENT_TERMS = re.compile(r"\b(agree(s|d|ment)?|part(y|ies)|shall|hereby|terms|undertake|signed|sign|binding|offer|accept\w*|lessor|lessee|borrower|lender|employer|insured|policyholder)\b", re.I)
+
+
+def looks_like_agreement(doc: IngestedDocument) -> bool:
+    return len(_AGREEMENT_TERMS.findall(" ".join(p.text for p in doc.pages))) >= 4
 
 
 def classify(doc: IngestedDocument, provider: Optional[Provider] = None) -> DocumentType:

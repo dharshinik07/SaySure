@@ -33,13 +33,24 @@ class Clause(BaseModel):
     parent_id: Optional[str] = Field(None, description="'7' is the parent of '7.2'")
     references: list[str] = Field(default_factory=list, description="Clause ids this clause cites, e.g. 'subject to Clause 14'")
     unresolved_references: list[str] = Field(default_factory=list, description="Cited ids not found in the document")
+    label: str = Field("Clause", description="'Clause' for numbered agreements, 'Section' for documents split by headings")
+
+    @property
+    def name(self) -> str:
+        """'Clause 7.2' / 'Section 3' / 'The opening section'."""
+        return "The opening section" if self.clause_id == "preamble" else f"{self.label} {self.clause_id}"
+
+    @property
+    def ref(self) -> str:
+        """Mid-sentence form for speech: 'clause 7.2' / 'section 3' / 'the opening section'."""
+        return "the opening section" if self.clause_id == "preamble" else f"{self.label.lower()} {self.clause_id}"
 
     @property
     def citation(self) -> str:
         """Human citation used on screen and in speech: 'Clause 7.2, page 4'."""
         if self.clause_id == "preamble":
             return f"Opening section, page {self.page_start}"
-        return f"Clause {self.clause_id}, page {self.page_start}"
+        return f"{self.label} {self.clause_id}, page {self.page_start}"
 
 
 class IngestedDocument(BaseModel):

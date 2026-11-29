@@ -27,7 +27,7 @@
     <!-- Upload -->
     <section id="screen-upload" class="screen" aria-labelledby="upload-title">
       <h1 id="upload-title">Talk to your agreement.</h1>
-      <p class="lede">Upload a rental agreement, offer letter, loan or policy. SaySure tells you what it says, what you must pay and what to watch out for, and shows the clause behind every point.</p>
+      <p class="lede">Upload a rental agreement, offer letter, loan or policy. SaySure reads it out to you in plain words: what you pay, what you must do and what to watch out for. Then just ask, out loud. Every answer shows the clause it came from.</p>
       <label class="drop" id="drop">
         <input id="file" type="file" accept="application/pdf,.pdf,image/*">
         <span class="drop-main">Choose a PDF</span>
@@ -45,20 +45,22 @@
       <p id="upload-status" class="status" role="status" aria-live="polite"></p>
     </section>
 
-    <!-- Review extracted text (G9) -->
-    <section id="screen-review" class="screen" hidden aria-labelledby="review-title">
-      <h1 id="review-title">Check what we read</h1>
-      <p id="review-meta" class="lede"></p>
-      <ul id="review-warnings" class="warnings"></ul>
-      <details class="outline">
-        <summary>See every clause we found</summary>
-        <ol id="review-outline" class="outline-list"></ol>
-      </details>
-      <div class="actions">
-        <button id="explain" class="primary">Explain it to me</button>
-        <button id="restart" class="text-btn">Upload a different file</button>
+    <!-- Reading: live progress while the document is read and the briefing prepared -->
+    <section id="screen-reading" class="screen reading" hidden aria-labelledby="reading-title">
+      <div class="seal" aria-hidden="true">
+        <svg viewBox="0 0 32 32"><rect x="12.5" y="8" width="7" height="11" rx="3.5" fill="currentColor"/><path d="M10 16a6 6 0 0 0 12 0M16 22v3" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+        <span class="seal-ring"></span>
       </div>
-      <p id="review-status" class="status" role="status" aria-live="polite"></p>
+      <h1 id="reading-title">Reading your document</h1>
+      <p id="reading-file" class="sub"></p>
+      <ol class="steps" id="steps">
+        <li data-step="read"><span class="tick" aria-hidden="true"></span><span class="step-text">Reading the pages</span></li>
+        <li data-step="split"><span class="tick" aria-hidden="true"></span><span class="step-text">Finding clauses and pages</span></li>
+        <li data-step="risks"><span class="tick" aria-hidden="true"></span><span class="step-text">Checking for risks</span></li>
+        <li data-step="brief"><span class="tick" aria-hidden="true"></span><span class="step-text">Preparing your spoken briefing</span></li>
+      </ol>
+      <p id="reading-status" class="status" role="status" aria-live="polite"></p>
+      <button id="reading-back" class="text-btn" hidden>Choose a different file</button>
     </section>
 
     <!-- Main -->
@@ -70,9 +72,39 @@
         <p id="doc-sub" class="sub"></p>
       </div>
       <p id="main-notice" class="notice" hidden></p>
+      <ul id="doc-warnings" class="warnings"></ul>
 
-      <nav class="tabs" role="tablist" aria-label="Agreement views">
-        <button role="tab" id="tab-briefing" aria-controls="panel-briefing" aria-selected="true">Briefing</button>
+      <!-- The spoken briefing: what is being said, and where it comes from -->
+      <section id="player" class="player" aria-label="Spoken briefing">
+        <div class="player-top">
+          <span id="player-section" class="player-section">Briefing</span>
+          <span id="player-count" class="player-count"></span>
+        </div>
+        <p id="player-text" class="player-text"></p>
+        <div id="player-cite" class="player-cite"></div>
+        <div id="player-bar" class="player-bar" aria-hidden="true"></div>
+        <div class="player-controls">
+          <button id="p-prev" class="p-btn" aria-label="Previous sentence">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 5v14M19 5l-10 7 10 7z" fill="currentColor" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg>
+          </button>
+          <button id="p-play" class="p-play" aria-label="Play briefing">
+            <svg class="i-play" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4.5v15l13-7.5z" fill="currentColor"/></svg>
+            <svg class="i-pause" viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="4.5" width="4.2" height="15" rx="1.2" fill="currentColor"/><rect x="13.8" y="4.5" width="4.2" height="15" rx="1.2" fill="currentColor"/></svg>
+          </button>
+          <button id="p-next" class="p-btn" aria-label="Next sentence">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 5v14M5 5l10 7-10 7z" fill="currentColor" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg>
+          </button>
+          <button id="p-speed" class="p-speed" aria-pressed="false">Slower</button>
+        </div>
+      </section>
+
+      <details id="read-info" class="read-info">
+        <summary id="read-summary">What we read</summary>
+        <ol id="read-outline" class="outline-list"></ol>
+      </details>
+
+      <nav class="tabs" role="tablist" aria-label="Document views">
+        <button role="tab" id="tab-briefing" aria-controls="panel-briefing" aria-selected="true">Transcript</button>
         <button role="tab" id="tab-risks" aria-controls="panel-risks" aria-selected="false">Risks</button>
         <button role="tab" id="tab-obligations" aria-controls="panel-obligations" aria-selected="false">What you owe</button>
         <button role="tab" id="tab-clauses" aria-controls="panel-clauses" aria-selected="false">Clauses</button>

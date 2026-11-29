@@ -131,7 +131,12 @@ def test_briefing_format_and_verification(rental):
     assert b.dropped_claims == 1
     assert "Rs. 12,500" in b.display_numbers
     assert "Red, clause 6.3" in b.spoken
-    assert b.spoken.endswith("Want me to go deeper on any part?")
+    assert b.spoken.endswith("Want me to go deeper on any part? Tap the mic and ask.")
+    segs = b.segments
+    assert segs[0].heading == "What this is" and segs[0].citation == "Clause 2.1, page 1"
+    assert segs[0].say.startswith("According to clause 2.1, this is an 11-month")
+    assert [s.severity for s in segs if s.heading == "Things to watch"][0] == "red"
+    assert segs[-1].heading == "Your turn"
 
 
 # --- HTTP API -------------------------------------------------------------------
@@ -196,11 +201,31 @@ def test_api_full_flow_with_provider(client):
     assert client.post(f"/api/sessions/{sid}/ask", json={"text": "x"}).status_code == 404  # deleted
 
 
-def test_api_provider_error_is_reported(client):
-    set_provider(ScriptedProvider({}, fail=True))
+def test_api_provider_error_falls_back_to_basic_mode(client):
+    set_provider(ScriptedProvider({}, fail=True))      # e.g. OpenAI quota reached
     sid = _upload(client).json()["session_id"]
     r = client.post(f"/api/sessions/{sid}/analyze")
-    assert r.status_code == 502 and "Scripted failure" in r.json()["error"]
+    assert r.status_code == 200
+    d = r.json()
+    assert d["mode"] == "basic" and "Scripted failure" in d["notice"] and "basic mode" in d["notice"]
+    assert d["briefing"]["sections"][1]["sentences"][0]["clause"] == "3.1"
+    a = client.post(f"/api/sessions/{sid}/ask", json={"text": "When do I get my deposit back?"}).json()
+    assert a["sentences"][0]["clause"] == "4.2"
+
+
+def test_ask_falls_back_when_ai_fails_mid_session(client):
+    ok = ScriptedProvider({
+        "agreement_extraction": lambda s, u, sc: __import__("tests.test_analysis", fromlist=["x"])._rental_extraction(),
+        "briefing": {"what_it_is": [], "pay": [], "must_do": [], "how_it_ends": []},
+    })
+    set_provider(ok)
+    sid = _upload(client).json()["session_id"]
+    assert client.post(f"/api/sessions/{sid}/analyze").json()["mode"] == "ai"
+    ok.fail = True                                         # quota runs out later
+    a = client.post(f"/api/sessions/{sid}/ask", json={"text": "When do I get my deposit back?"}).json()
+    assert a["sentences"][0]["clause"] == "4.2"
+    assert a["notices"][0].startswith("AI explanations are unavailable right now")
+
 
 
 def test_ambiguous_question_asks_with_options(rental):

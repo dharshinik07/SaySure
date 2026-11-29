@@ -10,7 +10,7 @@ def label(c: Clause) -> str:
     if c.clause_id == "preamble":
         return f"[Clause preamble | page {c.page_start}]"
     title = f" {c.title}" if c.title else ""
-    return f"[Clause {c.clause_id}{title} | page {c.page_start}]"
+    return f"[{c.label} {c.clause_id}{title} | page {c.page_start}]"
 
 
 def clauses_context(clauses: list[Clause], max_chars: int = 60_000) -> str:

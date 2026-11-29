@@ -17,6 +17,7 @@ from starlette.routing import Mount, Route
 from starlette.staticfiles import StaticFiles
 
 from app.analysis.assess import Analysis, assess
+from app.analysis.classify import looks_like_agreement
 from app.analysis.timeline import build_basic_timeline, build_timeline
 from app.config import settings
 from app.ingest.pipeline import ingest
@@ -47,7 +48,7 @@ def _doc_payload(s) -> dict:
         "document_type": s.analysis.document_type.value,
         "clauses": [
             {"clause_id": c.clause_id, "title": c.title, "text": c.text, "page_start": c.page_start,
-             "page_end": c.page_end, "parent_id": c.parent_id, "references": c.references,
+             "page_end": c.page_end, "parent_id": c.parent_id, "references": c.references, "label": c.label,
              "citation": c.citation}
             for c in d.clauses
         ],
@@ -96,6 +97,9 @@ async def upload(request: Request):
         return error(422, "No readable text was found in this document.")
     # Offline first pass: document type + rule-based flags (instant, no AI)
     analysis = await run_in_threadpool(assess, doc, None)
+    if not looks_like_agreement(doc):
+        doc.warnings.insert(0, "This doesn't look like an agreement. SaySure can still read it out and answer "
+                               "questions about it, but risk flags are designed for agreements.")
     s = store.create(doc, analysis)
     return JSONResponse(_doc_payload(s))
 
@@ -104,25 +108,34 @@ def _session(request: Request):
     return store.get(request.path_params["sid"])
 
 
+def _fallback_notice(reason: str) -> str:
+    return (f"AI explanations are unavailable right now ({reason.rstrip('.')}). "
+            "SaySure switched to basic mode: these are the agreement's own words, each with its clause.")
+
+
+def _basic_payload(s, notice: str) -> dict:
+    briefing = basic_briefing(s.doc, s.analysis)
+    s.briefing = briefing
+    return {"mode": "basic", "analysis": json.loads(s.analysis.model_dump_json()),
+            "briefing": json.loads(briefing.model_dump_json()),
+            "timeline": json.loads(build_basic_timeline(s.doc).model_dump_json()), "notice": notice}
+
+
 async def analyze(request: Request):
     s = _session(request)
     if s is None:
         return error(404, "This session has ended. Please upload the document again.")
     provider = get_provider()
     if provider is None:  # Basic mode: real, grounded output from the agreement's own sentences
-        briefing = await run_in_threadpool(basic_briefing, s.doc, s.analysis)
-        s.briefing = briefing
-        timeline = build_basic_timeline(s.doc)
-        return JSONResponse({"mode": "basic", "analysis": json.loads(s.analysis.model_dump_json()),
-                             "briefing": json.loads(briefing.model_dump_json()),
-                             "timeline": json.loads(timeline.model_dump_json()), "notice": BASIC_NOTE})
+        return JSONResponse(await run_in_threadpool(_basic_payload, s, BASIC_NOTE))
     try:
         analysis: Analysis = await run_in_threadpool(assess, s.doc, provider)
-        s.analysis = analysis
         briefing = await run_in_threadpool(make_briefing, s.doc, analysis, provider)
-        s.briefing = briefing
     except ProviderError as e:
-        return error(502, str(e))
+        # Never dead-end: quota, rate limits or network problems fall back to basic mode.
+        s.ai_down = str(e)
+        return JSONResponse(await run_in_threadpool(_basic_payload, s, _fallback_notice(str(e))))
+    s.analysis, s.briefing, s.ai_down = analysis, briefing, None
     timeline = build_timeline(analysis.extraction, s.doc)
     return JSONResponse({"mode": "ai", "analysis": json.loads(analysis.model_dump_json()),
                          "briefing": json.loads(briefing.model_dump_json()),
@@ -149,13 +162,16 @@ async def ask(request: Request):
         return JSONResponse({**cmd, "question": text})
     provider = get_provider()
     t0 = time.time()
-    if provider is None:
-        result = await run_in_threadpool(basic_answer, text, s.doc, s.index, s.analysis)
-    else:
+    result = None
+    if provider is not None and not s.ai_down:
         try:
             result = await run_in_threadpool(answer_question, text, s.doc, s.index, s.analysis, provider)
         except ProviderError as e:
-            return error(502, str(e))
+            s.ai_down = str(e)
+            result = await run_in_threadpool(basic_answer, text, s.doc, s.index, s.analysis)
+            result.notices[0] = _fallback_notice(str(e))  # replaces the generic basic-mode note
+    if result is None:
+        result = await run_in_threadpool(basic_answer, text, s.doc, s.index, s.analysis)
     payload = json.loads(result.model_dump_json())
     s.qa_log.append({"question": text, "answer": payload, "latency_ms": int((time.time() - t0) * 1000)})
     return JSONResponse(payload)

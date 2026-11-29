@@ -210,3 +210,83 @@ dialog::backdrop { background: rgba(30, 42, 94, 0.45); }
 .choices { display: grid; gap: 0.4rem; margin-top: 0.5rem; }
 .choice { text-align: left; background: #fff; border: 1.5px solid var(--ink); border-radius: 10px; padding: 0.5rem 0.75rem; font-weight: 700; cursor: pointer; transition: background-color .15s; }
 .choice:hover { background: #DCE3F4; }
+
+/* ---------- Reading screen ---------- */
+.reading { text-align: center; padding-top: 2.5rem; }
+.reading h1 { margin-top: 1.25rem; }
+.seal { position: relative; width: 6.5rem; height: 6.5rem; margin: 0 auto; border-radius: 50%; background: var(--ink); color: #fff; display: grid; place-items: center; }
+.seal svg { width: 2.6rem; height: 2.6rem; }
+.seal-ring { position: absolute; inset: -12px; border-radius: 50%; border: 2px dashed var(--ink); animation: turn 8s linear infinite; }
+.steps { list-style: none; padding: 0; margin: 2rem auto 1rem; max-width: 24rem; text-align: left; display: grid; gap: 0.9rem; }
+.steps li { display: flex; gap: 0.75rem; align-items: center; color: var(--ink-2); transition: color .2s; }
+.steps .tick { flex: none; width: 1.5rem; height: 1.5rem; border-radius: 50%; border: 2px solid var(--rule); display: grid; place-items: center; }
+.steps li[data-state="active"] { color: var(--ink); font-weight: 700; }
+.steps li[data-state="active"] .tick { border-color: var(--ink); border-top-color: transparent; animation: turn 0.9s linear infinite; }
+.steps li[data-state="done"] { color: var(--ink); }
+.steps li[data-state="done"] .tick { background: var(--green); border-color: var(--green); }
+.steps li[data-state="done"] .tick::after { content: ""; width: 0.45rem; height: 0.75rem; border: solid #fff; border-width: 0 2.5px 2.5px 0; transform: translateY(-1px) rotate(45deg); }
+.steps li[data-state="failed"] .tick { border-color: var(--red); background: var(--red-bg); }
+#reading-status { margin-top: 1rem; }
+
+/* ---------- The spoken briefing player ---------- */
+.player { margin: 1.25rem 0 0.5rem; background: var(--ink); color: #F4F6FB; border-radius: 22px; padding: 1.15rem 1.25rem 1rem; }
+.player-top { display: flex; justify-content: space-between; align-items: baseline; gap: 1rem; font-size: var(--step--1); }
+.player-section { font-weight: 700; color: #F2C66D; }
+.player-count { color: #AEB8DE; font-variant-numeric: tabular-nums; }
+.player-text { font-size: 1.4rem; line-height: 1.42; margin: 0.6rem 0 0.5rem; min-height: 4.1em; letter-spacing: -0.005em; }
+@media (min-width: 1024px) { .player-text { min-height: 2.9em; } }
+.player-cite { min-height: 1.7rem; display: flex; gap: 0.45rem; align-items: center; flex-wrap: wrap; }
+.player .cite { background: #34437F; color: #fff; }
+.player .cite:hover { background: #435294; }
+.player-bar { display: flex; gap: 3px; margin: 0.9rem 0 0.85rem; }
+.player-bar span { flex: 1; height: 4px; border-radius: 2px; background: #3A4884; transition: background-color .2s; }
+.player-bar span.done { background: #8E9BCB; }
+.player-bar span.now { background: #F2C66D; }
+.player-controls { display: flex; align-items: center; gap: 0.6rem; }
+.p-btn { width: 2.75rem; height: 2.75rem; border-radius: 50%; border: 0; background: transparent; color: #DDE2F3; cursor: pointer; display: grid; place-items: center; transition: background-color .15s; }
+.p-btn:hover { background: #2F3C77; }
+.p-btn svg { width: 1.15rem; height: 1.15rem; }
+.p-play { width: 3.5rem; height: 3.5rem; border-radius: 50%; border: 0; background: #F4F6FB; color: var(--ink); cursor: pointer; display: grid; place-items: center; transition: transform .1s, background-color .15s; }
+.p-play:hover { background: #fff; }
+.p-play:active { transform: scale(0.96); }
+.p-play svg { width: 1.5rem; height: 1.5rem; }
+.p-play .i-pause, .player.is-playing .p-play .i-play { display: none; }
+.player.is-playing .p-play .i-pause { display: block; }
+.p-speed { margin-left: auto; background: transparent; color: #DDE2F3; border: 1.5px solid #56639B; border-radius: 999px; padding: 0.35rem 0.85rem; font-size: var(--step--1); font-weight: 700; cursor: pointer; }
+.p-speed[aria-pressed="true"] { background: #F2C66D; color: var(--ink); border-color: #F2C66D; }
+.player :focus-visible { outline-color: #F2C66D; }
+.player .sev { background: #F4F6FB; }
+
+/* Transcript highlighting */
+.seg { position: relative; padding: 0.3rem 0.5rem 0.3rem 2rem; margin: 0.1rem -0.5rem; border-radius: 8px; transition: background-color .2s; }
+.seg.speaking { background: #fff; box-shadow: inset 3px 0 0 var(--ink); }
+.seg-play { position: absolute; left: 0.45rem; top: 0.55rem; width: 1.15rem; height: 1.15rem; border-radius: 50%; border: 1.5px solid var(--rule); background: transparent; cursor: pointer; opacity: .55; transition: opacity .15s, border-color .15s; }
+.seg-play::after { content: ""; position: absolute; left: 0.36rem; top: 0.24rem; border-style: solid; border-width: 0.28rem 0 0.28rem 0.42rem; border-color: transparent transparent transparent var(--ink-2); }
+.seg:hover .seg-play, .seg-play:focus-visible { opacity: 1; border-color: var(--ink); }
+.seg.speaking .seg-play { opacity: 1; border-color: var(--ink); background: var(--ink); }
+.seg.speaking .seg-play::after { border-left-color: #fff; }
+.numbers li { transition: background-color .2s, color .2s; }
+.numbers li.lit { background: var(--ink); color: #fff; }
+.numbers.small li { font-size: var(--step-0); padding: 0.05rem 0.5rem; }
+
+/* What we read */
+.read-info { margin: 0.75rem 0 0; background: var(--sheet); border: 1px solid var(--rule); border-radius: 12px; padding: 0.6rem 0.95rem; }
+.read-info summary { cursor: pointer; font-weight: 700; font-size: var(--step--1); }
+.read-info[open] summary { margin-bottom: 0.25rem; }
+.outline-text { color: var(--ink-2); }
+#doc-warnings { margin: 0.75rem 0 0; font-size: var(--step--1); }
+
+/* Answers being spoken */
+.ans-seg { border-radius: 6px; transition: background-color .2s; padding: 0.1rem 0.3rem; margin: 0.15rem -0.3rem; }
+.ans-seg.speaking { background: #E4E9F7; }
+.a.is-speaking { border-color: var(--ink); }
+.a .replay { padding: 0.25rem 0; margin-top: 0.2rem; font-size: var(--step--1); }
+.dots { display: inline-flex; gap: 3px; margin-right: 0.35rem; vertical-align: middle; }
+.dots i { width: 6px; height: 6px; border-radius: 50%; background: var(--ink-2); animation: blink 1s infinite ease-in-out; }
+.dots i:nth-child(2) { animation-delay: .15s; } .dots i:nth-child(3) { animation-delay: .3s; }
+@keyframes blink { 0%, 80%, 100% { opacity: .25; } 40% { opacity: 1; } }
+
+@media (min-width: 720px) {
+  .player { padding: 1.4rem 1.6rem 1.2rem; }
+  .player-text { font-size: 1.6rem; }
+}

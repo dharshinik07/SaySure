@@ -83,6 +83,28 @@ LOAN = [
 ]
 
 
+REPORT = [
+    ("h", "Literature Survey: Mobile Health Record Companion for ASHA Workers in Low-Internet Areas"),
+    ("p", "<b>Introduction</b>"),
+    ("p", "Accredited Social Health Activists (ASHA workers) visit households to record pregnancies, immunisations and illnesses. Most records are kept in paper registers and later copied into government portals, which takes time and causes errors."),
+    ("p", "<b>Problem Statement:</b> ASHA workers in villages with weak mobile signal cannot update health records during home visits. Data is entered days later, and some visits are never recorded."),
+    ("p", "<b>Existing Solutions</b>"),
+    ("p", "• Government portals need a stable internet connection and long forms."),
+    ("p", "• Some pilot apps work offline but are only in English and need typing."),
+    ("p", "• Paper registers are reliable but cannot send alerts for missed vaccinations."),
+    ("b", None),
+    ("p", "<b>Research Gaps</b>"),
+    ("p", "Few tools let workers record a visit by speaking in their own language. Syncing records when the signal returns is rarely tested in the field. No study measured how long a visit record takes on paper versus a phone."),
+    ("p", "<b>Proposed Approach</b>"),
+    ("p", "A voice-first mobile app that records visits offline in Hindi or Tamil, reads the entry back for confirmation, and syncs to the portal when the network returns. Reminders for due vaccinations are generated on the phone."),
+    ("b", None),
+    ("p", "<b>Expected Impact</b>"),
+    ("p", "Visit records could be completed during the visit instead of days later. Missed vaccinations could be flagged within a week. Workers would spend less time copying registers."),
+    ("p", "<b>Conclusion</b>"),
+    ("p", "Offline, voice-first record keeping fits how ASHA workers already work and could reduce errors and delays. A field pilot in two districts is the next step."),
+]
+
+
 def build(path: Path, items) -> None:
     styles = getSampleStyleSheet()
     story = []
@@ -113,5 +135,6 @@ if __name__ == "__main__":
     build(OUT / "rental_agreement.pdf", RENTAL)
     build(OUT / "internship_offer.pdf", OFFER)
     build(OUT / "business_loan.pdf", LOAN)
+    build(OUT / "unnumbered_report.pdf", REPORT)
     build_scanned(OUT / "rental_agreement.pdf", OUT / "rental_agreement_scanned.pdf")
     print("Samples written to", OUT)

@@ -80,7 +80,7 @@ def test_go_back_and_next(rental):
 
 
 def test_missing_clause_and_controls(rental):
-    assert parse_command("read clause 12", rental, None, [])["spoken"] == "This agreement does not have a clause 12."
+    assert parse_command("read clause 12", rental, None, [])["spoken"] == "This document does not have a clause 12."
     assert parse_command("stop", rental, None, [])["action"] == "stop"
     assert parse_command("repeat that", rental, None, [])["action"] == "repeat"
     assert parse_command("skip to pets", rental, None, [])["kind"] == "message"

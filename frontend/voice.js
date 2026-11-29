@@ -9,7 +9,7 @@
 
   const $ = (id) => document.getElementById(id);
   let audioEl = null;
-  let lastSpoken = { text: "", slow: false };
+  let lastSpoken = { items: null, index: 0, slow: false };
   let speakToken = 0;
   let serverTTS = true;          // turned off after the server says TTS is unavailable
   let rec = null;                // { recorder, stream, ctx, raf, chunks }
@@ -18,53 +18,147 @@
   const status = (msg) => { $("mic-status").textContent = msg || ""; };
   const sid = () => window.SaySure?.state.sid;
 
-  // ---------- speaking ----------
+  // ---------- speaking: a queue of sentences ----------
+  // Every spoken thing is a queue of items { say, slow }. Hooks tell the page which
+  // item is playing so it can highlight that sentence and its clause.
+  let q = null;            // { items, index, hooks, playing }
+  let prefetch = null;     // { index, promise } for the next item's server audio
+
   function showStop(on) { $("stop-speaking").hidden = !on; }
 
-  function stop() {
+  function halt() {
     speakToken++;
     if (audioEl) { audioEl.pause(); audioEl.src = ""; audioEl = null; }
     if ("speechSynthesis" in window) speechSynthesis.cancel();
-    showStop(false);
+    prefetch = null;
   }
 
-  function browserSpeak(text, slow, token) {
-    if (!("speechSynthesis" in window)) { status("This browser can't speak. Read the answer on screen."); return; }
+  function stop() {
+    halt();
+    const hooks = q?.hooks;
+    if (q) q.playing = false;
+    q = null;
+    showStop(false);
+    hooks?.onStop?.();
+  }
+
+  const useServer = () => serverTTS && window.SaySure?.state.aiConfigured && !window.SaySure?.state.aiDown;
+
+  async function fetchAudio(text, slow) {
+    const res = await fetch("/api/tts", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text, slow }) });
+    if (res.status === 503 || res.status === 502) { serverTTS = false; throw new Error("server speech unavailable"); }
+    if (!res.ok) throw new Error("tts failed");
+    return URL.createObjectURL(await res.blob());
+  }
+
+  const voicesReady = () => new Promise((resolve) => {
+    if (!("speechSynthesis" in window)) return resolve([]);
+    const v = speechSynthesis.getVoices();
+    if (v.length) return resolve(v);
+    const t = setTimeout(() => resolve(speechSynthesis.getVoices()), 1200);
+    speechSynthesis.addEventListener("voiceschanged", () => { clearTimeout(t); resolve(speechSynthesis.getVoices()); }, { once: true });
+  });
+
+  // If the browser can't speak, stay on this sentence (so nothing is skipped) and say why.
+  function cannotSpeak(token) {
+    if (token !== speakToken || !q) return;
+    q.playing = false;
+    showStop(false);
+    status("Your browser has no speech voice available. Read along on screen and use the arrows to move on.");
+    q.hooks?.onPause?.(q.index);
+  }
+
+  async function browserSay(text, slow, token, done) {
+    const voices = await voicesReady();
+    if (token !== speakToken) return;
+    if (!voices.length) { cannotSpeak(token); return; }
     const u = new SpeechSynthesisUtterance(text);
     u.lang = "en-IN";
     u.rate = slow ? 0.75 : 0.95;
-    const v = speechSynthesis.getVoices().find((x) => x.lang === "en-IN") || speechSynthesis.getVoices().find((x) => x.lang?.startsWith("en"));
+    const v = voices.find((x) => x.lang === "en-IN") || voices.find((x) => x.lang?.startsWith("en"));
     if (v) u.voice = v;
-    u.onend = u.onerror = () => { if (token === speakToken) showStop(false); };
-    showStop(true);
+    u.onend = () => { if (token === speakToken) done(); };
+    u.onerror = (e) => { if (e.error !== "interrupted" && e.error !== "canceled") cannotSpeak(token); };
     speechSynthesis.speak(u);
   }
 
-  async function speak(text, { slow = false } = {}) {
-    if (!text) return;
-    stop();
-    const token = speakToken;
-    lastSpoken = { text, slow };
-    const useServer = serverTTS && window.SaySure?.state.aiConfigured;
-    if (useServer) {
+  async function playItem() {
+    if (!q || q.index >= q.items.length) {
+      const hooks = q?.hooks;
+      if (q) q.playing = false;
+      q = null;
+      showStop(false);
+      hooks?.onDone?.();
+      return;
+    }
+    const token = ++speakToken;
+    const item = q.items[q.index];
+    const slow = item.slow ?? q.slow;
+    lastSpoken = { items: q.items, index: q.index, slow };
+    q.playing = true;
+    showStop(true);
+    q.hooks?.onSegment?.(q.index);
+    const next = () => { if (token === speakToken && q) { q.index++; playItem(); } };
+    if (useServer()) {
       try {
-        showStop(true);
-        const res = await fetch("/api/tts", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text, slow }) });
+        const url = prefetch?.index === q.index ? await prefetch.promise : await fetchAudio(item.say, slow);
         if (token !== speakToken) return;
-        if (res.status === 503) { serverTTS = false; throw new Error("no server tts"); }
-        if (!res.ok) throw new Error("tts failed");
-        const blob = await res.blob();
-        if (token !== speakToken) return;
-        audioEl = new Audio(URL.createObjectURL(blob));
-        audioEl.onended = () => { if (token === speakToken) showStop(false); };
+        // fetch the following sentence while this one plays
+        const ni = q.index + 1;
+        if (ni < q.items.length) {
+          const p = fetchAudio(q.items[ni].say, q.items[ni].slow ?? q.slow);
+          p.catch(() => {});
+          prefetch = { index: ni, promise: p };
+        }
+        audioEl = new Audio(url);
+        audioEl.onended = next;
+        audioEl.onerror = next;
         await audioEl.play();
         return;
       } catch {
         if (token !== speakToken) return;
       }
     }
-    browserSpeak(text, slow, token);
+    browserSay(item.say, slow, token, next);
   }
+
+  function speakQueue(items, { hooks, slow = false, start = 0 } = {}) {
+    items = (items || []).filter((x) => x && x.say);
+    if (!items.length) return;
+    stop();
+    q = { items, index: Math.min(start, items.length - 1), hooks, slow, playing: false };
+    playItem();
+  }
+
+  // Simple one-off speech (answers, messages, clause reading)
+  function speak(text, { slow = false, hooks } = {}) {
+    if (!text) return;
+    speakQueue([{ say: text }], { slow, hooks });
+  }
+
+  // Player controls
+  function pause() {
+    if (!q) return;
+    halt();
+    q.playing = false;
+    showStop(false);
+    q.hooks?.onPause?.(q.index);
+  }
+  function resume() { if (q && !q.playing) playItem(); }
+  function jump(delta) {
+    if (!q) return false;
+    halt();
+    q.index = Math.max(0, Math.min(q.items.length - 1, q.index + delta));
+    playItem();
+    return true;
+  }
+  function setSlow(on) {
+    if (!q) return;
+    q.slow = on;
+    if (q.playing) { halt(); playItem(); }
+  }
+  const isActive = () => !!q;
+  const isPlaying = () => !!q?.playing;
 
   // Mobile browsers only allow audio after a tap; call this from a tap handler.
   function unlock() {
@@ -79,7 +173,10 @@
   function runResult(r, ui) {
     if (r.kind === "control") {
       if (r.action === "stop") { stop(); return; }
-      if (r.action === "repeat") { speak(lastSpoken.text, { slow: r.slow || lastSpoken.slow }); return; }
+      if (r.action === "repeat") {
+        if (lastSpoken.items) speakQueue([lastSpoken.items[lastSpoken.index]], { slow: r.slow || lastSpoken.slow });
+        return;
+      }
     }
     if (r.kind === "message") { ui.log(r.question, r.spoken); speak(r.spoken); return; }
     if (r.kind === "navigate") {
@@ -197,6 +294,13 @@
       if (sid()) fd.append("session_id", sid());
       const res = await fetch("/api/transcribe", { method: "POST", body: fd });
       const body = await res.json().catch(() => ({}));
+      if ((res.status === 502 || res.status === 503) && window.SaySure) {
+        // OpenAI unavailable (quota, network): switch to the browser's own recognition
+        window.SaySure.state.aiDown = true;
+        const msg = "AI voice input isn't available right now, so I switched to your browser's speech recognition. Tap the mic and ask again.";
+        status(msg); speak(msg);
+        return;
+      }
       if (!res.ok) throw new Error(body.error || "Sorry, I didn't catch that. Could you say it again?");
       succeeded();
       handleHeard(body.text, body.readback);
@@ -263,11 +367,13 @@
     unlock();
     if (rec?.browser) { rec.browser.stop(); return; }
     if (rec) { stopListening(); return; }
-    if (window.SaySure?.state.aiConfigured) startListening();
+    const st = window.SaySure?.state;
+    if (st?.aiConfigured && !st.aiDown) startListening();
     else browserRecognition();
   });
   $("stop-speaking").addEventListener("click", stop);
   document.addEventListener("keydown", (e) => { if (e.key === "Escape") stop(); });
 
-  window.Voice = { speak, stop, unlock, runResult, handleHeard, get lastSpoken() { return lastSpoken; } };
+  window.Voice = { speak, speakQueue, stop, pause, resume, jump, setSlow, isActive, isPlaying,
+                   unlock, runResult, handleHeard, get lastSpoken() { return lastSpoken; } };
 })();
