@@ -22,5 +22,8 @@ class Provider(Protocol):
     def transcribe_timed(self, audio: bytes, filename: str, language: str = "en") -> list[tuple[float, str]]:
         """Speech to text with the start time (seconds) of each segment. Used for recorded conversations."""
 
+    def read_image(self, image: bytes, mime: str = "image/jpeg") -> str:
+        """OCR: the exact text in a photo or scanned page."""
+
     def speak(self, text: str, slow: bool = False) -> tuple[bytes, str]:
         """Text to speech. Returns (audio bytes, mime type)."""

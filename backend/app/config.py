@@ -7,7 +7,7 @@ def _load_dotenv() -> None:
     overriding real environment variables. Keys are never hardcoded."""
     for candidate in (Path(__file__).resolve().parents[2] / ".env", Path(__file__).resolve().parents[1] / ".env"):
         if candidate.is_file():
-            for line in candidate.read_text().splitlines():
+            for line in candidate.read_text(encoding="utf-8-sig").splitlines():
                 line = line.strip()
                 if not line or line.startswith("#") or "=" not in line:
                     continue
@@ -25,6 +25,8 @@ class Settings:
     # Full path to tesseract.exe on Windows if it is not on PATH, e.g.
     # C:\\Program Files\\Tesseract-OCR\\tesseract.exe
     tesseract_cmd: str = os.getenv("TESSERACT_CMD", "")
+    # auto: Tesseract if installed, else OpenAI vision if a key is set. Or: tesseract, openai, off.
+    ocr_engine: str = os.getenv("OCR_ENGINE", "auto")
     max_upload_mb: int = int(os.getenv("MAX_UPLOAD_MB", "20"))
 
     # OpenAI (models are configurable; change them in .env)

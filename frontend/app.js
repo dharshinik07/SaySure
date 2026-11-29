@@ -884,6 +884,20 @@
     }
   });
   renderSaved();
+
+  // Say before upload whether photos and scans can be read here, and by whom.
+  (async () => {
+    try {
+      const o = (await (await fetch("/api/health")).json()).ocr;
+      const note = $("ocr-note");
+      if (!o) return;
+      if (!o.engine) { note.dataset.en = o.hint; note.textContent = o.hint; note.className = "ocr-note warn"; note.hidden = false; }
+      else if (o.cloud) {
+        const msg = "Photos and scans are read by OpenAI here, so names and numbers on the image are not masked.";
+        note.dataset.en = msg; note.textContent = L(msg); note.className = "ocr-note"; note.hidden = false;
+      }
+    } catch { /* offline: uploads will explain */ }
+  })();
   $("open-help").addEventListener("click", () => $("help-dialog").showModal());
 
   // expose for voice.js and tests

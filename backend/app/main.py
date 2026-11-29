@@ -31,6 +31,7 @@ from app import features
 from app.sessions import store
 from app.voice.commands import parse_command
 from app.voice.normalize import normalize_transcript
+from app.ingest.ocr import status as ocr_status
 from app.verbal import Utterance, build_document, promises, verbal_briefing
 from app.voice.numbers import readback
 from app import i18n
@@ -80,6 +81,7 @@ async def health(request: Request):
         "models": {"llm": settings.llm_model, "small": settings.llm_small_model,
                    "asr": settings.asr_model, "tts": settings.tts_model} if p else None,
         "active_sessions": len(store),
+        "ocr": await run_in_threadpool(ocr_status),
     })
 
 

@@ -134,6 +134,9 @@
     "Recording. Speak normally; keep the phone between you.": ["பதிவாகிறது. இயல்பாகப் பேசுங்கள்; போனை இருவருக்கும் நடுவில் வையுங்கள்.", "रिकॉर्डिंग हो रही है। आम तरह से बोलिए; फ़ोन दोनों के बीच रखिए।"],
     "Live captions need Chrome or Edge, or an OpenAI key for recordings.": ["நேரடி வசனங்களுக்கு Chrome அல்லது Edge, அல்லது OpenAI key தேவை.", "लाइव कैप्शन के लिए Chrome या Edge, या OpenAI key चाहिए।"],
     "Nothing was heard yet. Try again closer to the speaker.": ["இன்னும் எதுவும் கேட்கவில்லை. பேசுபவருக்கு அருகில் மீண்டும் முயலுங்கள்.", "अभी तक कुछ सुनाई नहीं दिया। बोलने वाले के पास फिर कोशिश करें।"],
+    "Photos and scans are read by OpenAI here, so names and numbers on the image are not masked.":
+      ["இங்கே புகைப்படங்களும் ஸ்கேன்களும் OpenAI மூலம் படிக்கப்படுகின்றன; படத்தில் உள்ள பெயர்கள், எண்கள் மறைக்கப்படாது.",
+       "यहाँ फ़ोटो और स्कैन OpenAI पढ़ता है, इसलिए तस्वीर पर लिखे नाम और नंबर छिपाए नहीं जाते।"],
     "Red": ["சிவப்பு", "लाल"], "Amber": ["மஞ்சள்", "पीला"], "Green": ["பச்சை", "हरा"],
   };
 

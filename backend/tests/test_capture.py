@@ -11,6 +11,7 @@ from app.ingest.photo import auto_crop, find_skew
 from app.ingest.pipeline import ingest
 from app.ingest.sources import SourceError, _check_host, _SafeRedirects, html_to_pages, text_pages
 from app.main import app
+from tests.ocr_marks import requires_tesseract
 
 FIX = Path(__file__).parent / "fixtures"
 
@@ -30,6 +31,7 @@ def test_photo_is_cropped_and_straightened():
     assert find_skew(cropped) == pytest.approx(-4, abs=0.5)
 
 
+@requires_tesseract
 def test_tilted_photo_reads_clauses():
     buf = io.BytesIO()
     tilted_photo(4).save(buf, "JPEG", quality=85)

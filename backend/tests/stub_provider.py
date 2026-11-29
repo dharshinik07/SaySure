@@ -30,6 +30,13 @@ class ScriptedProvider:
         r = self.responses[schema_name]
         return r(system, user, schema) if callable(r) else r
 
+    def read_image(self, image: bytes, mime: str = "image/jpeg") -> str:
+        self.calls.append({"schema_name": "read_image", "bytes": len(image), "mime": mime})
+        if self.fail:
+            from app.llm.base import ProviderError
+            raise ProviderError("OpenAI rate limit or quota reached")
+        return getattr(self, "page_text", "")
+
     def transcribe_timed(self, audio: bytes, filename: str, language: str = "en"):
         self.calls.append({"schema_name": "transcribe_timed", "bytes": len(audio), "language": language})
         if self.fail:

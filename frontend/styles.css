@@ -377,3 +377,6 @@ a.primary.disabled { opacity: .45; pointer-events: none; }
 .record-lines li b { font-variant-numeric: tabular-nums; margin-right: 0.5rem; color: var(--ink-2); font-weight: 700; }
 .record-lines li.interim { color: var(--ink-2); font-style: italic; }
 .kind-tag { font-size: 0.8em; border: 1px solid currentColor; border-radius: 4px; padding: 0 0.3rem; margin-left: 0.35rem; color: var(--ink-2); }
+
+.ocr-note { margin: 0.75rem 0 0; font-size: var(--step--1); color: var(--ink-2); max-width: 62ch; }
+.ocr-note.warn { color: var(--amber); border-left: 3px solid currentColor; padding-left: 0.6rem; }

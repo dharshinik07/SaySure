@@ -6,6 +6,7 @@ import pytest
 from app.ingest.pipeline import ingest
 from app.ingest.segment import find_references, segment
 from app.models.schemas import PageText
+from tests.ocr_marks import requires_tesseract
 
 FIX = Path(__file__).parent / "fixtures"
 
@@ -99,6 +100,7 @@ def test_loan_sections_and_references():
 
 # --- Scanned copy goes through OCR -----------------------------------------
 
+@requires_tesseract
 def test_scanned_rental_uses_ocr_and_keeps_structure():
     scanned = load("rental_agreement_scanned.pdf")
     digital = load("rental_agreement.pdf")
@@ -136,6 +138,7 @@ def test_unsupported_file_type():
 
 # --- Phone photo taken sideways --------------------------------------------
 
+@requires_tesseract
 def test_sideways_photo_is_rotated_and_read(tmp_path):
     import io
     import pypdfium2 as pdfium

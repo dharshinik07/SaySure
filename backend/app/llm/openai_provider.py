@@ -71,6 +71,32 @@ class OpenAIProvider:
         except (KeyError, IndexError, json.JSONDecodeError) as e:
             raise ProviderError("OpenAI returned an unexpected response.") from e
 
+    def read_image(self, image: bytes, mime: str = "image/jpeg") -> str:
+        """OCR with the vision model: the exact text on the page, nothing added or fixed."""
+        from app.ingest.ocr import as_data_url
+        payload = {
+            "model": settings.llm_small_model,
+            "temperature": 0,
+            "messages": [
+                {"role": "system", "content": (
+                    "You transcribe photographed or scanned documents. Output only the text on the page, exactly as "
+                    "written: same words, numbers, clause numbering and line breaks, in the original language and script. "
+                    "Do not summarise, translate, correct or add anything. Write [unclear] for words you cannot read.")},
+                {"role": "user", "content": [
+                    {"type": "text", "text": "Transcribe this page."},
+                    {"type": "image_url", "image_url": {"url": as_data_url(image, mime), "detail": "high"}},
+                ]},
+            ],
+        }
+        raw = self._post("/chat/completions", json.dumps(payload).encode(), "application/json")
+        try:
+            msg = json.loads(raw)["choices"][0]["message"]
+            if msg.get("refusal"):
+                raise ProviderError(f"The model declined: {msg['refusal']}")
+            return (msg.get("content") or "").strip()
+        except (KeyError, IndexError, json.JSONDecodeError) as e:
+            raise ProviderError("OpenAI returned an unexpected response.") from e
+
     def _transcription(self, audio: bytes, filename: str, fields: dict) -> dict:
         boundary = uuid.uuid4().hex
         parts = []

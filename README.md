@@ -64,7 +64,25 @@ privacy masking and temporary sessions.
 
 ## Run it (about 2 minutes)
 
-Requirements: Python 3.11+. Optional: Tesseract OCR, only for scanned PDFs and photos.
+Requirements: Python 3.11+. Optional: Tesseract OCR, only for scanned PDFs and photos (see below).
+
+### Photos and scanned PDFs (OCR)
+
+Digital PDFs, pasted text, links and recordings need no OCR. For photos and scans SaySure uses, in order:
+
+1. **Tesseract**, found automatically on PATH and in the usual install folders, so no `.env` edit is needed:
+   - Windows: `winget install UB-Mannheim.TesseractOCR` (or the installer from github.com/UB-Mannheim/tesseract/wiki;
+     tick *Tamil* and *Hindi* under additional languages). Restart the terminal and SaySure.
+   - macOS: `brew install tesseract tesseract-lang`
+   - Ubuntu/Debian: `sudo apt install tesseract-ocr tesseract-ocr-tam tesseract-ocr-hin`
+   - Installed somewhere unusual? Set `TESSERACT_CMD` in `.env`.
+2. **OpenAI vision**, when Tesseract is missing and `OPENAI_API_KEY` is set. The image is sent as it is (names and
+   numbers on it can't be masked); the upload screen and the document warnings say so. Set `OCR_ENGINE=tesseract`
+   to never send images to the cloud.
+
+Tamil and Hindi scans: Tesseract detects the script on each page and uses `tam`/`hin` data when installed.
+`GET /api/health` shows which engine is active (`"ocr"`), and the upload screen says so before you upload.
+Without either engine, the 3 OCR tests are **skipped** with the install command for your OS, not failed.
 
 **macOS / Linux**
 ```bash
@@ -104,7 +122,7 @@ and restart. Model names are configurable in `.env`.
 ```bash
 cd backend
 pip install -r requirements-dev.txt && playwright install chromium
-pytest                              # 162 unit + API tests
+pytest                              # 175 unit + API tests (3 OCR tests skip without Tesseract)
 python -m tests.e2e.run_e2e         # 73 browser checks through the running app (both modes)
 python scripts/eval_extraction.py   # risk-flag / extraction evaluation vs. gold labels
 ```
@@ -115,7 +133,7 @@ check SaySure's own logic: grounding, verification, citations, UI and voice. It 
 ## How it works
 
 ```
-PDF/photo -> text per page (pdfplumber; Tesseract OCR for scans)
+PDF/photo -> text per page (pdfplumber; OCR for scans: Tesseract, or OpenAI vision as a fallback)
           -> clauses with numbers, pages and cross-references ("subject to Clause 6")
           -> document type + rule-based red flags
           -> [AI mode] OpenAI extraction (strict JSON schema) -> grounding checks
