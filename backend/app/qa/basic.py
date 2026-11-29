@@ -18,8 +18,8 @@ from app.qa.answer import (not_found_text, OCR_NOTE, AnswerResult, CitedSentence
 from app.qa.briefing import CLOSING, Briefing, BriefingSection, build_segments, risks_sentence
 from app.qa.retrieve import ClauseIndex, tokens
 
-BASIC_NOTE = ("Basic mode: answers are worked out from the agreement's own words, without AI. Tap a clause to see "
-              "the exact text. Add a free Gemini or Groq key for fuller explanations.")
+BASIC_NOTE = ("Basic mode: answers are worked out from the document's own words, without AI. Tap a source to see "
+              "the exact text. Connect a free Gemini or Groq key for fuller explanations.")
 
 TYPE_NAMES = {
     DocumentType.rental: "a rental agreement", DocumentType.employment: "an employment or internship offer",
@@ -208,25 +208,29 @@ def _pick(doc: IngestedDocument, test, limit: int, used: set) -> list[CitedSente
 
 
 def basic_document_overview(doc: IngestedDocument, lang: str = "en") -> Briefing:
+    """Reports, plans, letters, notices...: explained, not read out (see explain.py): what it is, its main
+    point, the key point of each section (tables summarised), key numbers and next steps."""
     from app import i18n
-    """For reports, notices and letters: name the sections, then the opening sentence of each."""
-    parts = [c for c in doc.clauses if c.clause_id != "preamble" and c.text]
-    pre = doc.clause("preamble")
-    what = [_sent(pre, split_sentences(pre.text)[0])] if pre and pre.text else []
-    points = [_sent(c, split_sentences(c.text)[0]) for c in parts[:6] if split_sentences(c.text)]
-    titles = [c.title for c in parts if c.title and "(continued)" not in c.title]
-    sections = [BriefingSection(key="what_it_is", heading="What this is", sentences=what),
-                BriefingSection(key="key_points", heading="Section by section", sentences=points)]
-    parts_fn = lambda ss: quote_parts(ss, lang)  # noqa: E731
-    segments = build_segments(doc, sections[:1], [], None, parts_fn, lang)
-    if titles:
-        joined = (", ".join(titles[:-1]) + f" {i18n.t('and', lang)} {titles[-1]}") if len(titles) > 1 else titles[0]
-        listing = i18n.t("sections", lang, n=len(titles), list=joined)
-        segments.insert(len(segments) - 1, type(segments[0])(heading=i18n.heading("What this is", lang), say=listing, text=listing))
-    rest = build_segments(doc, sections[1:], [], None, parts_fn, lang)
-    segments = segments[:-1] + rest
-    return Briefing(segments=segments, sections=sections, risks_spoken="", spoken=" ".join(s.say for s in segments),
-                    display_numbers=display_numbers([s.text for s in what + points]), dropped_claims=0, verification=[])
+    from app.privacy.speech import speakable
+    from app.qa.briefing import Segment
+    from app.qa.explain import explain_points
+    lang = i18n.norm(lang)
+    segs = []
+    for p in explain_points(doc, lang=lang):
+        c = p.clause
+        segs.append(Segment(heading=p.heading, say=speakable(p.say or p.text), text=p.text,
+                            clause=c.clause_id if c is not None and p.heading != explain_head(lang) else None,
+                            page=c.page_start if c is not None else None,
+                            citation=c.citation if c is not None and p.heading != explain_head(lang) else None))
+    close = i18n.t("closing", lang)
+    segs.append(Segment(heading=i18n.heading("Your turn", lang), say=close, text=close))
+    return Briefing(segments=segs, sections=[], risks_spoken="", spoken=" ".join(s.say for s in segs),
+                    display_numbers=display_numbers([s.text for s in segs]), dropped_claims=0, verification=[])
+
+
+def explain_head(lang: str) -> str:
+    from app.qa.explain import _h
+    return _h("What this is", lang)
 
 
 def plain_parts(sentences: list[CitedSentence], lang: str = "en") -> list[str]:

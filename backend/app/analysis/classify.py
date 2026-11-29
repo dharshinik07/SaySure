@@ -49,14 +49,15 @@ def classify_keywords(text: str) -> tuple[DocumentType, float]:
     return best, scores[best] / total
 
 
-_AGREEMENT_TERMS = re.compile(r"\b(agree(s|d|ment)?|part(y|ies)|shall|hereby|terms|undertake|signed|sign|binding|offer|accept\w*|lessor|lessee|borrower|lender|employer|insured|policyholder)\b", re.I)
-
-
 def looks_like_agreement(doc: IngestedDocument) -> bool:
-    return len(_AGREEMENT_TERMS.findall(" ".join(p.text for p in doc.pages))) >= 4
+    """Decided by structure as well as words (see genre.py): a report that mentions rent is still a report."""
+    from app.analysis.genre import is_agreement
+    return is_agreement(doc)
 
 
 def classify(doc: IngestedDocument, provider: Optional[Provider] = None) -> DocumentType:
+    if not looks_like_agreement(doc):
+        return DocumentType.other
     text = " ".join(p.text for p in doc.pages)
     dtype, confidence = classify_keywords(text)
     if confidence >= 0.6 or provider is None:

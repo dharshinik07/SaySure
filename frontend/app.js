@@ -285,7 +285,15 @@
   function renderMain() {
     const d = state.doc;
     const type = state.analysis.document_type;
-    $("doc-title").innerHTML = `${esc(L(isTalk() ? "Recorded conversation" : TYPE_NAMES[type] || "Document"))}<span class="mode ${state.mode}">${L(state.mode === "ai" ? "AI explanations" : "Basic mode")}</span>`;
+    const g = state.doc.genre || { agreement: true };
+    const kindName = g.agreement || !g.kind ? TYPE_NAMES[type] || "Document" : g.kind[0].toUpperCase() + g.kind.slice(1);
+    // Wording follows the document: agreements have clauses; reports, plans and letters have sections
+    $("view-all").textContent = L(g.agreement ? "Every clause" : "Every section");
+    $("tab-clauses").textContent = L(g.agreement ? "Clauses" : "Sections");
+    $("ask-hint").textContent = L(g.agreement
+      ? "Try “What happens if I leave after four months?”, “Skip to payment terms”, or “Read clause 6.3 slowly”."
+      : "Try “What is the main point?”, “What does section 2 say?”, or “Explain every section”.");
+    $("doc-title").innerHTML = `${esc(L(isTalk() ? "Recorded conversation" : kindName))}<span class="mode ${state.mode}">${L(state.mode === "ai" ? "AI explanations" : "Basic mode")}</span>`;
     $("doc-sub").textContent = isTalk() ? `${d.clauses.length} ${L("lines, with times")}`
                                          : `${d.filename}, ${d.page_count} ${L(d.page_count === 1 ? "page" : "pages")}`;
     $("open-compare").hidden = isTalk();  // comparing versions is for written agreements
@@ -920,6 +928,57 @@
     }
   });
   renderSaved();
+
+  // ---------- AI connection: fuller explanations ----------
+  const AI_GET = { gemini: "https://aistudio.google.com/apikey", groq: "https://console.groq.com/keys", openai: "https://platform.openai.com/api-keys" };
+  let aiInfo = null;
+  function drawAi() {
+    const card = $("ai-card");
+    if (!aiInfo) return;
+    const on = aiInfo.connected.length > 0;
+    const names = aiInfo.services.map((x) => x.label).join(", ");
+    card.classList.toggle("on", on);
+    $("ai-state").textContent = on
+      ? L("AI explanations are on") + `: ${names}.`
+      : L("Basic mode: SaySure explains using the document's own words. Connect a free AI key for fuller explanations and answers.");
+    $("open-ai").hidden = !aiInfo.can_edit;
+    $("open-ai").textContent = L(on ? "Manage AI" : "Connect a free AI");
+    if (!on && !aiInfo.can_edit) $("ai-state").textContent += " " + L("Whoever runs this SaySure can add a free Gemini or Groq key.");
+    card.hidden = false;
+    $("ai-connected").innerHTML = aiInfo.services.map((x) =>
+      `<li><span>${esc(x.label)}${x.resting_for_s ? ` (${esc(L("resting after an error"))})` : ""}</span>` +
+      (aiInfo.can_edit ? `<button type="button" class="text-btn" data-remove="${esc(x.name)}">${esc(L("Remove"))}</button>` : "") + "</li>").join("");
+  }
+  async function loadAi() {
+    try { aiInfo = await api("/api/settings/ai"); drawAi(); } catch { /* older server */ }
+  }
+  $("open-ai").addEventListener("click", () => { setStatus($("ai-status"), ""); $("ai-key").value = ""; $("ai-dialog").showModal(); });
+  document.querySelectorAll('input[name="ai-service"]').forEach((r) => r.addEventListener("change", () => { $("ai-get").href = AI_GET[r.value]; }));
+  $("ai-save").addEventListener("click", async () => {
+    const service = document.querySelector('input[name="ai-service"]:checked').value;
+    const key = $("ai-key").value.trim();
+    if (!key) { setStatus($("ai-status"), L("Paste your key first."), true); return; }
+    $("ai-save").disabled = true;
+    setStatus($("ai-status"), L("Testing the key…"));
+    try {
+      const r = await fetch("/api/settings/ai", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ service, key }) });
+      const d = await r.json();
+      aiInfo = d.services ? d : aiInfo;
+      setStatus($("ai-status"), d.message || d.error || "", !r.ok);
+      if (r.ok) { $("ai-key").value = ""; drawAi(); }
+    } catch (e) { setStatus($("ai-status"), e.message, true); }
+    $("ai-save").disabled = false;
+  });
+  $("ai-connected").addEventListener("click", async (e) => {
+    const b = e.target.closest("[data-remove]");
+    if (!b) return;
+    const r = await fetch("/api/settings/ai", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ service: b.dataset.remove, remove: true }) });
+    const d = await r.json();
+    if (d.services) { aiInfo = d; drawAi(); }
+    setStatus($("ai-status"), d.message || "", !r.ok);
+  });
+  loadAi();
+  window.Lang?.onChange(() => drawAi());
 
   // Say before upload whether photos and scans can be read here, and by whom.
   (async () => {

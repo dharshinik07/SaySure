@@ -51,8 +51,49 @@ def _ai_plain(doc: IngestedDocument, provider, lang: str) -> dict[str, list[str]
     return out
 
 
+def build_document(doc: IngestedDocument, lang: str, provider=None) -> Briefing:
+    """Reports, plans, letters: every section in order with its key points and every table row."""
+    from app import i18n
+    from app.qa.explain import walk_points
+    plain: dict[str, list[str]] = {}
+    if provider is not None:
+        try:
+            plain = _ai_plain(doc, provider, lang)
+        except Exception:
+            plain = {}
+    segs: list[Segment] = []
+    done: set = set()
+    points = walk_points(doc, lang=lang)
+    n = len({p.clause.clause_id for p in points if p.clause is not None})
+    for p in points:
+        c = p.clause
+        if c is not None and c.clause_id in plain:
+            if c.clause_id in done:
+                continue
+            done.add(c.clause_id)
+            for k, line in enumerate(plain[c.clause_id]):
+                segs.append(Segment(heading=p.heading, say=speakable(f"{p.heading}. {line}" if k == 0 else line), text=line,
+                                    clause=c.clause_id, page=c.page_start, citation=c.citation))
+            continue
+        first = not segs or segs[-1].heading != p.heading
+        segs.append(Segment(heading=p.heading, say=speakable(f"{p.heading}. {p.text}" if first else p.text), text=p.text,
+                            clause=c.clause_id if c is not None else None, page=c.page_start if c is not None else None,
+                            citation=c.citation if c is not None else None))
+    intro = {"en": f"Here is every part of the document, {n} in all, with its key points. Say stop, or tap pause, any time.",
+             "ta": f"ஆவணத்தின் ஒவ்வொரு பகுதியும், மொத்தம் {n}, அதன் முக்கியக் கருத்துகளுடன். எப்போது வேண்டுமானாலும் நிறுத்தலாம்.",
+             "hi": f"दस्तावेज़ का हर हिस्सा, कुल {n}, उसकी मुख्य बातों के साथ। कभी भी रोक सकते हैं।"}[i18n.norm(lang)]
+    segs.insert(0, Segment(heading=i18n.heading("Overview", lang), say=intro, text=intro))
+    end = i18n.t("closing", lang)
+    segs.append(Segment(heading=i18n.heading("Your turn", lang), say=end, text=end))
+    return Briefing(segments=segs, sections=[], risks_spoken="", spoken=" ".join(s.say for s in segs), display_numbers=[],
+                    dropped_claims=0, verification=[])
+
+
 def build(doc: IngestedDocument, analysis, lang: str = "en", role: Optional[str] = None, provider=None) -> Briefing:
     from app import i18n
+    from app.analysis.genre import is_agreement
+    if not is_agreement(doc):
+        return build_document(doc, i18n.norm(lang), provider)
     plain: dict[str, list[str]] = {}
     if provider is not None:
         try:

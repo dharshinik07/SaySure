@@ -12,7 +12,7 @@ from app.llm import Provider
 from app.llm.schema import strict_schema
 from app.models.schemas import Clause, IngestedDocument
 from app.privacy.pii import mask
-from app.qa.prompts import ANSWER_CONTRACT, RUNTIME_SYSTEM_PROMPT
+from app.qa.prompts import ANSWER_CONTRACT, DOC_SYSTEM_NOTE, RUNTIME_SYSTEM_PROMPT
 from app.qa.retrieve import ClauseIndex
 from app.qa.verify import Claim, verify_claims
 
@@ -177,7 +177,10 @@ def answer_question(question: str, doc: IngestedDocument, index: ClauseIndex,
     from app import i18n
     retrieved = index.retrieve(question, k=8, max_total=14)
     user = f"{document_context(doc, retrieved)}\n\nQUESTION: {mask(question)}"
-    raw = provider.complete_json(f"{RUNTIME_SYSTEM_PROMPT}\n\n{ANSWER_CONTRACT}\n{i18n.language_line(lang)}", user,
+    from app.analysis.genre import detect
+    g = detect(doc)
+    note = "" if g.is_agreement else "\n\n" + DOC_SYSTEM_NOTE.format(label=f"{g.label}" + (f": {g.title}" if g.title else ""))
+    raw = provider.complete_json(f"{RUNTIME_SYSTEM_PROMPT}{note}\n\n{ANSWER_CONTRACT}\n{i18n.language_line(lang)}", user,
                                  strict_schema(_LLMAnswer), "cited_answer")
     out = _LLMAnswer.model_validate(raw)
     notices = [OCR_NOTE] if doc.used_ocr else []

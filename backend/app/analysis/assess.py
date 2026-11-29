@@ -75,10 +75,12 @@ def top_risks(flags: list[RiskFlag], n: int = TOP_N) -> list[RiskFlag]:
 
 
 def assess(doc: IngestedDocument, provider: Optional[Provider]) -> Analysis:
+    from app.analysis.genre import is_agreement
     dtype = classify(doc, provider)
-    rules = rule_flags(doc.clauses)
+    agreement = is_agreement(doc)
+    rules = rule_flags(doc.clauses) if agreement else []   # contract risk checks only make sense on agreements
     ex, warnings = None, []
-    if provider is not None:
+    if provider is not None and agreement:
         ex, warnings = extract(doc, dtype, provider)
         dtype = ex.document_type if ex.document_type != DocumentType.other else dtype
     flags = merge_flags(doc, rules, ex)

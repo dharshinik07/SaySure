@@ -37,7 +37,12 @@ def _models(name: str, defaults: list[str]) -> list[str]:
     return [m.strip() for m in v.split(",") if m.strip()] if v else list(defaults)
 
 
-def build_providers() -> list:
+def make_provider(name: str):
+    """One configured service by name, or None if it isn't set up."""
+    return next((p for p in build_providers(only=name) if p.name == name), None)
+
+
+def build_providers(only: Optional[str] = None) -> list:
     from app.llm.openai_provider import OpenAICompatible
     found = {}
     if _env("OPENAI_API_KEY"):
@@ -67,7 +72,8 @@ def build_providers() -> list:
             "ollama", _env("OLLAMA_BASE_URL", "http://localhost:11434/v1"), "",
             _models("OLLAMA_MODEL", []), _models("OLLAMA_SMALL_MODEL", []), json_schema=True, label="Ollama (local)")
     order = [x.strip() for x in _env("PROVIDER_ORDER", "openai,gemini,groq,openrouter,ollama").split(",")]
-    return [found[n] for n in order if n in found] + [p for n, p in found.items() if n not in order]
+    out = [found[n] for n in order if n in found] + [p for n, p in found.items() if n not in order]
+    return [p for p in out if only is None or p.name == only]
 
 
 class Failover:

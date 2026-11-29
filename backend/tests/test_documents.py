@@ -42,13 +42,16 @@ def test_report_overview_and_answers():
     d = report()
     a = assess(d, None)
     b = basic_briefing(d, a)
-    assert [s.heading for s in b.sections] == ["What this is", "Section by section"]
-    assert "It has 7 sections: Introduction, Problem Statement" in b.spoken
-    assert "What you pay" not in b.spoken
+    assert b.segments[0].say.startswith("This looks like a report: Literature Survey: Mobile Health Record. It has 7 parts, covering Introduction, Problem Statement")
+    assert [s.heading for s in b.segments][:3] == ["What this is", "The main point", "The main point"]
+    assert any(s.heading == "Problem Statement" and s.say.startswith("Problem Statement. ASHA workers") for s in b.segments)
+    assert any(s.heading == "Next steps" and "field pilot" in s.text for s in b.segments)
+    assert "What you pay" not in b.spoken and a.flags == []      # a report gets no contract risk flags
     idx = ClauseIndex(d)
     assert basic_answer("What is the problem?", d, idx, a).sentences[0].citation == "Section 2, page 1"
     assert basic_answer("What is the next step?", d, idx, a).sentences[0].clause == "7"
-    assert basic_answer("What does section 2 say?", d, idx, a).spoken.startswith("Section 2 says:")
+    assert basic_answer("What does section 2 say?", d, idx, a).lead == "Section 2, Problem Statement:"
+    assert basic_answer("What is the main point?", d, idx, a).sentences[0].clause == "1"
     r = basic_answer("Can I keep a pet?", d, idx, a)
     assert r.not_found and r.spoken == "This document does not mention that."
 
@@ -67,5 +70,5 @@ def test_briefing_segments_are_spoken_sentence_by_sentence():
     heads = [s.heading for s in b.segments]
     assert heads[0] == "What this is" and heads[-1] == "Your turn"
     s3 = next(s for s in b.segments if s.clause == "3")
-    assert s3.text.startswith("•") and "•" not in s3.say          # shown with bullet, spoken without
+    assert "•" not in s3.text and "•" not in s3.say                 # bullets split into separate points
     assert b.spoken == " ".join(s.say for s in b.segments)

@@ -64,13 +64,22 @@ Sections, each with at most 2 claims (one short sentence each, one clause each):
 Leave a section empty if the document does not cover it. Do not include risks (shown separately).
 Claims follow the same rules: no clause numbers inside text, source_clause exactly as labelled, amounts exactly as written."""
 
-DOC_BRIEFING_CONTRACT = """This document is not an agreement (for example a report, notice or letter).
-Write a spoken overview of about 60 seconds:
-1. what_it_is: what the document is and its purpose (at most 2 claims).
-2. key_points: the most important points, in the document's order (at most 4 claims).
-3. conclusions: conclusions, decisions, requests or next steps it states (at most 2 claims).
+DOC_BRIEFING_CONTRACT = """This document is not an agreement (for example a report, plan, letter, notice or paper).
+EXPLAIN it, the way a knowledgeable friend would after reading it closely. Do not read it out or copy its
+sentences: say what each part means, in plain words, in about two to three minutes of speech.
+1. what_it_is: what kind of document this is, who it is from or for, and its purpose (1-2 claims).
+2. main_point: the single most important message or conclusion (1-2 claims).
+3. key_points: one claim for each important section, in the document's order, saying what that section
+   tells the reader (up to 8 claims). Summarise tables (for example "it lists five risks, each with a fix").
+4. numbers: the figures that matter most (amounts, percentages, dates, targets), exactly as written (up to 3).
+5. next_steps: what it asks the reader to do, decisions, deadlines or recommended next steps (up to 3).
 Leave a part empty if the document does not cover it. Same claim rules: one short sentence per claim,
 no section numbers inside the text, source_clause exactly as labelled, numbers exactly as written."""
+
+DOC_SYSTEM_NOTE = """THIS DOCUMENT: {label}. It is not an agreement, so explain its content rather than terms, obligations or
+risks of signing. Its parts are sections, not clauses. If it does not cover the question, say
+"This document does not mention that." Answer questions about any part of it, connecting sections
+when that helps (for example a problem in one section and the proposed fix in another)."""
 
 VERIFY_SYSTEM = """You check claims against the exact clause text they cite.
 A claim is supported if the cited text states it (plain-English rewording is fine), or if it is a correct,

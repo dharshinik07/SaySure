@@ -32,6 +32,7 @@ from app.sessions import store
 from app.voice.commands import parse_command
 from app.voice.normalize import normalize_transcript
 from app.ingest.ocr import status as ocr_status
+from app.security import ProductionMiddleware
 from app.verbal import Utterance, build_document, promises, verbal_briefing
 from app.voice.numbers import readback
 from app import i18n
@@ -43,6 +44,12 @@ def error(status: int, message: str) -> JSONResponse:
     return JSONResponse({"error": message}, status_code=status)
 
 
+def _genre(doc) -> dict:
+    from app.analysis.genre import detect
+    g = detect(doc)
+    return {"agreement": g.is_agreement, "kind": g.kind, "label": g.label, "title": g.title}
+
+
 def _doc_payload(s) -> dict:
     d = s.doc
     return {
@@ -52,6 +59,7 @@ def _doc_payload(s) -> dict:
         "used_ocr": d.used_ocr,
         "warnings": d.warnings,
         "document_type": s.analysis.document_type.value,
+        "genre": _genre(s.doc),
         "clauses": [
             {"clause_id": c.clause_id, "title": c.title, "text": c.text, "page_start": c.page_start,
              "page_end": c.page_end, "parent_id": c.parent_id, "references": c.references, "label": c.label,
@@ -135,8 +143,9 @@ async def upload(request: Request):
     # Offline first pass: document type + rule-based flags (instant, no AI)
     analysis = await run_in_threadpool(assess, doc, None)
     if not looks_like_agreement(doc):
-        doc.warnings.insert(0, "This doesn't look like an agreement. SaySure can still read it out and answer "
-                               "questions about it, but risk flags are designed for agreements.")
+        from app.analysis.genre import detect
+        doc.warnings.insert(0, f"This looks like {detect(doc).label}, not an agreement, so SaySure explains it part by part "
+                               "and answers questions about it. Contract risk checks are only used on agreements.")
     s = store.create(doc, analysis)
     return JSONResponse(_doc_payload(s))
 
@@ -322,6 +331,25 @@ LEGAL_VOCAB = ("clause, lock-in, deposit, forfeit, indemnity, lien, hypothecatio
                "guarantor, instalment, EMI, prepayment, stipend, notice period, renewal, liquidated damages, rupees, lakh")
 
 
+async def ai_settings(request: Request):
+    """GET: which AI services are connected (never the keys). POST {service, key} or {service, remove: true}:
+    connect or remove one; only from this computer (see setup_ai.py)."""
+    from app import setup_ai
+    editable = setup_ai.can_edit(request.client.host if request.client else None, request.headers)
+    if request.method == "GET":
+        return JSONResponse({**setup_ai.status(), "can_edit": editable})
+    if not editable:
+        return error(403, "AI keys can only be changed on the computer SaySure runs on.")
+    try:
+        body = await request.json()
+    except Exception:
+        return error(400, "Send JSON: {service, key}.")
+    service = str(body.get("service", "")).lower()
+    out = await run_in_threadpool(setup_ai.disconnect if body.get("remove") else setup_ai.connect,
+                                  *( (service,) if body.get("remove") else (service, str(body.get("key", ""))) ))
+    return JSONResponse({**out, **setup_ai.status(), "can_edit": True}, status_code=200 if out["ok"] else 400)
+
+
 async def walkthrough(request: Request):
     """'Every clause': the whole document explained part by part, so nothing is skipped."""
     from app.qa.walkthrough import build as build_walk
@@ -471,6 +499,7 @@ routes = [
     Route("/api/sessions/{sid}/language", set_language, methods=["POST"]),
     Route("/api/verbal", verbal, methods=["POST"]),
     Route("/api/sessions/{sid}/walkthrough", walkthrough, methods=["POST"]),
+    Route("/api/settings/ai", ai_settings, methods=["GET", "POST"]),
     Route("/api/sessions/{sid}/quiz", features.quiz_start, methods=["POST"]),
     Route("/api/sessions/{sid}/calendar.ics", features.calendar),
     Route("/api/sessions/{sid}/compare", features.compare_versions, methods=["POST"]),
@@ -487,3 +516,4 @@ routes = [
 ]
 
 app = Starlette(routes=routes)
+app.add_middleware(ProductionMiddleware)

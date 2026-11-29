@@ -101,7 +101,8 @@ def main() -> int:
         with sync_playwright() as pw:
             browser = pw.chromium.launch(args=["--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream",
                                                "--autoplay-policy=no-user-gesture-required"])
-            ctx = browser.new_context(viewport={"width": 390, "height": 844}, device_scale_factor=2,
+            # bypass_csp: the app runs under a strict CSP; Playwright's own string checks need eval
+            ctx = browser.new_context(bypass_csp=True, viewport={"width": 390, "height": 844}, device_scale_factor=2,
                                       permissions=["microphone"])
             ctx.add_init_script(FAKE_SPEECH)
             page = ctx.new_page()
@@ -185,10 +186,12 @@ def main() -> int:
                   lambda: expect(page.locator('[data-step="split"]')).to_contain_text("Split into 7 sections by its headings", timeout=10000))
             expect(page.locator("#player")).to_be_visible(timeout=15000)
             check("A24 non-agreement is named and explained honestly",
-                  lambda: (expect(page.locator("#doc-title")).to_contain_text("Document"),
-                           expect(page.locator("#doc-warnings")).to_contain_text("doesn't look like an agreement")))
-            check("A25 briefing goes section by section (no 'What you pay')",
-                  lambda: (expect(page.locator("#panel-briefing")).to_contain_text("Section by section"),
+                  lambda: (expect(page.locator("#doc-title")).to_contain_text("Report"),
+                           expect(page.locator("#doc-warnings")).to_contain_text("not an agreement, so SaySure explains it"),
+                           expect(page.locator("#tab-clauses")).to_have_text("Sections"),
+                           expect(page.locator("#view-all")).to_have_text("Every section")))
+            check("A25 briefing explains it (main point, each section) with no 'What you pay'",
+                  lambda: (expect(page.locator("#panel-briefing")).to_contain_text("The main point"),
                            expect(page.locator("#panel-briefing")).not_to_contain_text("What you pay")))
             check("A26 Risks and What-you-owe tabs are hidden for a report",
                   lambda: (expect(page.locator("#tab-risks")).to_be_hidden(), expect(page.locator("#tab-obligations")).to_be_hidden()))
@@ -293,6 +296,23 @@ def main() -> int:
             ask(page, "When will I get the deposit back?")
             check("D25 answer cites the moment it was said", lambda: expect(page.locator(".a").last).to_contain_text("At 0:", timeout=8000))
             page.screenshot(path=shots / "12-recorded-answer.png", full_page=True)
+            page.get_by_role("button", name="End session").click()
+
+            # Any document, explained (not read out): a report with no numbered clauses
+            check("D30 upload screen offers to connect a free AI (on this computer)",
+                  lambda: (expect(page.locator("#ai-card")).to_be_visible(), expect(page.locator("#open-ai")).to_be_visible()))
+            page.evaluate("window.__spoken = []")
+            page.set_input_files("#file", str(Path(__file__).parents[1] / "fixtures" / "unnumbered_report.pdf"))
+            expect(page.locator("#player")).to_be_visible(timeout=15000)
+            check("D31 a report is explained: what it is, its parts, its main point",
+                  lambda: page.wait_for_function("window.__spoken.some(s => s.text.startsWith('This looks like a report'))"
+                                                 " && window.__spoken.some(s => s.text.includes('Problem Statement.'))", timeout=12000))
+            check("D32 no contract risks for a report", lambda: expect(page.locator(".risk")).to_have_count(0))
+            page.click("#p-play")
+            ask(page, "What is the problem?")
+            check("D33 question routed to the section about it",
+                  lambda: expect(page.locator(".a").last).to_contain_text("Problem Statement", timeout=8000))
+            page.screenshot(path=shots / "13-report.png", full_page=True)
             page.get_by_role("button", name="End session").click()
 
             # Tamil: the interface, the briefing and the voices switch together

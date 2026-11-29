@@ -14,14 +14,17 @@ from app.models.schemas import IngestedDocument
 from typing import Callable
 
 from app.qa.answer import CitedSentence, display_numbers, say_parts, speak_sentences, to_sentences
-from app.qa.prompts import BRIEFING_CONTRACT, DOC_BRIEFING_CONTRACT, RUNTIME_SYSTEM_PROMPT
+from app.qa.prompts import BRIEFING_CONTRACT, DOC_BRIEFING_CONTRACT, DOC_SYSTEM_NOTE, RUNTIME_SYSTEM_PROMPT
 from app.qa.verify import Claim, verify_claims
 
 DOC_SECTIONS = [
     ("what_it_is", "What this is"),
+    ("main_point", "The main point"),
     ("key_points", "Key points"),
-    ("conclusions", "What it concludes"),
+    ("numbers", "Key numbers"),
+    ("next_steps", "Next steps"),
 ]
+DOC_LIMITS = {"what_it_is": 2, "main_point": 2, "key_points": 8, "numbers": 3, "next_steps": 3}
 
 SECTIONS = [
     ("what_it_is", "What this is"),
@@ -42,8 +45,10 @@ class _LLMBriefing(BaseModel):
 
 class _LLMDocBriefing(BaseModel):
     what_it_is: list[Claim]
+    main_point: list[Claim]
     key_points: list[Claim]
-    conclusions: list[Claim]
+    numbers: list[Claim]
+    next_steps: list[Claim]
 
 
 class BriefingSection(BaseModel):
@@ -116,20 +121,24 @@ def make_briefing(doc: IngestedDocument, analysis: Analysis, provider: Provider,
     from app import i18n
     from app.analysis.classify import looks_like_agreement
     agreement = looks_like_agreement(doc)
-    model, contract, plan, limit = ((_LLMBriefing, BRIEFING_CONTRACT, SECTIONS, 2) if agreement
-                                    else (_LLMDocBriefing, DOC_BRIEFING_CONTRACT, DOC_SECTIONS, 4))
-    user = (f"Document type: {analysis.document_type.value}\n\n{contract}\n{i18n.language_line(lang)}\n\n"
-            f"DOCUMENT:\n{clauses_context(doc.clauses)}")
-    raw = model.model_validate(provider.complete_json(
-        RUNTIME_SYSTEM_PROMPT, user, strict_schema(model), "briefing"))
+    from app.analysis.genre import detect
+    g = detect(doc)
+    model, contract, plan = ((_LLMBriefing, BRIEFING_CONTRACT, SECTIONS) if agreement
+                             else (_LLMDocBriefing, DOC_BRIEFING_CONTRACT, DOC_SECTIONS))
+    limits = (lambda k: 2) if agreement else (lambda k: DOC_LIMITS.get(k, 3))
+    system = RUNTIME_SYSTEM_PROMPT if agreement else f"{RUNTIME_SYSTEM_PROMPT}\n\n{DOC_SYSTEM_NOTE.format(label=g.label)}"
+    kind = analysis.document_type.value if agreement else f"{g.label} ({g.title})" if g.title else g.label
+    user = (f"Document type: {kind}\n\n{contract}\n{i18n.language_line(lang)}\n\n"
+            f"DOCUMENT:\n{clauses_context(doc.clauses, max_chars=90_000)}")
+    raw = model.model_validate(provider.complete_json(system, user, strict_schema(model), "briefing"))
 
-    all_claims = [c for key, _ in plan for c in getattr(raw, key)[:limit]]
+    all_claims = [c for key, _ in plan for c in getattr(raw, key)[:limits(key)]]
     kept, report = verify_claims(all_claims, doc.clauses, provider)
     kept_ids = {id(c) for c in kept}
 
     sections, spoken_parts, texts = [], [], []
     for key, heading in plan:
-        claims = [c for c in getattr(raw, key)[:limit] if id(c) in kept_ids]
+        claims = [c for c in getattr(raw, key)[:limits(key)] if id(c) in kept_ids]
         sents = to_sentences(claims, doc)
         sections.append(BriefingSection(key=key, heading=heading, sentences=sents))
         if sents:

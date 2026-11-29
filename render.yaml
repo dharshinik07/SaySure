@@ -6,5 +6,12 @@ services:
     plan: free
     healthCheckPath: /api/health
     envVars:
+      # All optional. With none, SaySure runs in basic mode and still understands documents.
+      - key: GEMINI_API_KEY      # free: https://aistudio.google.com/apikey
+        sync: false
+      - key: GROQ_API_KEY        # free: https://console.groq.com/keys (also speech-to-text)
+        sync: false
       - key: OPENAI_API_KEY
-        sync: false        # optional: leave empty for basic mode
+        sync: false
+      - key: ALLOW_KEY_SETUP     # visitors of a public site can never change its keys
+        value: "0"

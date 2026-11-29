@@ -43,12 +43,11 @@ page as proof. SaySure explains; it is not legal advice.
   with times and plays back "what was promised" in the exact words said ("At 0:25, someone said: …"), then answers
   questions citing the moment. It reminds you to get spoken promises in writing.
 
-**Any document, not only agreements.** Documents without numbered clauses (reports, notices, letters) are split
-into titled sections by their headings and explained section by section, with "Section 2, p. 1" citations.
-SaySure says plainly when a document doesn't look like an agreement.
+**Any document, not only agreements.** Reports, plans, letters and notices are recognised as such and explained:
+what it is, its main point, the key point of each section, key numbers and next steps (see below).
 
-**Never a dead end.** If OpenAI fails (quota, rate limit, network), SaySure switches to basic mode
-automatically and says why: briefings, answers, voice input and speech keep working.
+**Never a dead end.** If an AI service fails (quota, rate limit, network), the next configured one answers; if all
+fail, SaySure switches to basic mode and says why: briefings, answers, voice input and speech keep working.
 
 ## Understanding, with or without an AI key
 
@@ -75,6 +74,24 @@ The briefing opens with **"In short: rent Rs. 12,500 a month, deposit Rs. 50,000
 **Every clause** (a button in the player, or say "explain every clause") walks through the whole document so
 nothing is skipped.
 
+### Any document, not only agreements
+
+Upload a report, project plan, research paper, letter, notice, resume or policy and SaySure **explains** it:
+
+1. **What it is**: the kind of document (worked out from its structure, so a plan that mentions rent is still a plan),
+   its title, and how it is organised ("It has 14 parts, covering Executive Summary, Problem Definition, …").
+2. **The main point**, from its summary, abstract or introduction (or its most central sentences).
+3. **Each section's key point**, chosen by how central each sentence is to that section and to the whole document;
+   tables are summarised ("It covers 7 items by risk: wrong clause explanation, mis-heard numbers, legal liability…
+   For each, it gives the mitigation").
+4. **Key numbers** and **next steps** or what it asks you to do.
+
+Questions go to the section they are about: "what are the risks?" → *Risks and Mitigations* (all of them, with
+fixes); "how will rain delays be handled?" → the one row that answers it; "what is the roadmap?", "who is it for?",
+"what does section 2 say?", "what should happen next?". **Every section** (in the player) goes through the whole
+document with each section's key points and every table row. Reports never get contract risk flags. PDF tables are
+read as tables, and running page headers and footers are removed so they don't end up inside sentences.
+
 **With an AI key** the model reads the **whole document** (very long ones: every relevant part plus what it
 refers to), connects clauses, applies them to your situation and may do arithmetic. Before anything is spoken:
 every cited clause must exist, every sum is recomputed in Python, every number must come from the cited clauses,
@@ -92,6 +109,11 @@ your question or a checked sum, and a second model pass checks each claim agains
 
 Each capability goes to a service that has it; the browser covers the rest (speech recognition and voice).
 `GET /api/health` lists the services, which one answered last, and any that are resting after an error.
+
+**No file editing needed:** on the computer running SaySure, the upload screen shows **Connect a free AI**. Pick
+Gemini or Groq, follow the link to get a free key, paste it, and SaySure tests it, saves it to `.env` (git-ignored)
+and uses it at once. Keys are never sent back to the browser. A deployed site never lets visitors change keys
+(`ALLOW_KEY_SETUP=0`, the default in Docker and Render).
 
 ## Run it (about 2 minutes)
 
@@ -140,6 +162,21 @@ and restart. Model names are configurable in `.env`.
 **Use it on a phone:** browsers only allow the microphone on `localhost` or HTTPS. Run
 `cloudflared tunnel --url http://localhost:8000` (or `ngrok http 8000`) and open the HTTPS link.
 
+## Production
+
+| Area | What SaySure does |
+|---|---|
+| Security headers | Strict Content-Security-Policy (own scripts only, no inline code, Google Fonts allowed), `X-Frame-Options: DENY`, `nosniff`, `Referrer-Policy: no-referrer`, microphone allowed only for this site, HSTS over HTTPS, `no-store` on every API response |
+| Abuse and cost control | Per-client rate limits (`RATE_LIMIT_PER_MIN`, default 240; `RATE_LIMIT_HEAVY_PER_MIN`, default 40 for uploads and AI calls), `429` with `Retry-After`; upload size limit (`MAX_UPLOAD_MB`, default 20); SSRF-safe link fetching |
+| AI reliability | Several services with automatic failover; a service that runs out of quota rests 10 minutes; JSON-mode and model-name fallbacks; basic mode if all fail, never a dead end |
+| Privacy | Phone/PAN/Aadhaar masked before any AI call and never spoken; sessions in memory, deleted on "End session" or after inactivity; saving is opt-in and encrypted with a key that stays in the browser; logs record method, path, status and time only |
+| Errors | Every response has an `X-Request-ID`; unexpected errors return a short message with that reference, never a stack trace |
+| Keys | From environment variables only; in-app setup only on the local machine; never returned by the API |
+| Container | Non-root user, health check, Tesseract with English/Tamil/Hindi data, one worker (sessions live in memory) |
+
+Settings: `LOG_LEVEL`, `TRUST_PROXY` (use `X-Forwarded-For` for rate limits; default 1), `ALLOW_KEY_SETUP`,
+`SAVED_DIR`, `MAX_UPLOAD_MB`, `RATE_LIMIT_PER_MIN`, `RATE_LIMIT_HEAVY_PER_MIN`, plus the AI keys above.
+
 ## Deploy (live link)
 
 - **Render:** push to GitHub → Render → *New → Blueprint* → pick the repo (`render.yaml` is included).
@@ -153,8 +190,8 @@ and restart. Model names are configurable in `.env`.
 ```bash
 cd backend
 pip install -r requirements-dev.txt && playwright install chromium
-pytest                              # 220 unit + API tests (3 OCR tests skip without Tesseract)
-python -m tests.e2e.run_e2e         # 77 browser checks through the running app (both modes)
+pytest                              # 241 unit + API tests (3 OCR tests skip without Tesseract)
+python -m tests.e2e.run_e2e         # 81 browser checks through the running app (both modes)
 python scripts/eval_extraction.py   # risk-flag / extraction evaluation vs. gold labels
 ```
 
@@ -218,9 +255,11 @@ question  -> mishearing fixes -> navigation command? -> BM25 retrieval over clau
 - **No AI service was called live while building** (no key or network in the build environment). Requests follow
   the documented OpenAI-compatible APIs (Gemini and Groq included) and are tested against a fake server.
   Run one real document after adding a key. Model names change; each service tries a short fallback list.
-- **Basic mode understands common question types** (money, periods, dates, leaving early, can/must, what-if,
-  summaries, risks, clause explanations, word meanings). Unusual questions fall back to the most relevant
-  sentences in plain words. Free-form reasoning needs an AI key.
+- **Basic mode understands common question types** (for agreements: money, periods, dates, leaving early, can/must,
+  what-if, risks; for any document: summary, main point, a section's topic, next steps; for both: explain a
+  clause or section, word meanings). It explains by selecting and simplifying the document's own sentences; it
+  cannot rephrase freely or reason about something no sentence states. That needs an AI key (free options above).
+- Rate limits and sessions are per server process (in memory). Running several instances needs a shared store.
 - **Tamil and Hindi wording needs a native speaker's review.** Fixed phrases are translated by hand; in basic
   mode quotes stay in the document's own language. Kannada (named in the blueprint) is not added yet.
   Browser speech in Tamil/Hindi depends on the device having those voices (Android and Edge usually do).

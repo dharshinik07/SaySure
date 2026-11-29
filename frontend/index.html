@@ -30,7 +30,7 @@
       <button id="end-session" class="text-btn" hidden>End session</button>
     </span>
   </header>
-  <p class="disclaimer">SaySure explains what an agreement says. It is not legal advice.</p>
+  <p class="disclaimer">SaySure explains what your documents and agreements say. It is not legal advice.</p>
 
   <main id="app">
     <!-- Upload -->
@@ -49,6 +49,10 @@
         <button type="button" class="alt-btn" id="open-record">Record a conversation</button>
       </div>
       <p id="ocr-note" class="ocr-note" role="note" hidden></p>
+      <div id="ai-card" class="ai-card" hidden>
+        <p id="ai-state"></p>
+        <button type="button" id="open-ai" class="alt-btn" hidden>Connect a free AI</button>
+      </div>
       <form id="paste-form" class="alt-form" hidden>
         <label for="paste-text" class="visually-hidden">Paste the agreement or terms</label>
         <textarea id="paste-text" rows="6" placeholder="Paste the agreement, policy or terms here"></textarea>
@@ -154,7 +158,7 @@
         <p id="quiz-feedback" class="quiz-feedback"></p>
         <div class="player-controls">
           <button id="quiz-next" class="p-speed" hidden>Next question</button>
-          <button id="quiz-close" class="p-speed" style="margin-left:auto">Back to briefing</button>
+          <button id="quiz-close" class="p-speed push-right">Back to briefing</button>
         </div>
       </section>
 
@@ -180,7 +184,7 @@
 
       <aside class="conversation" aria-labelledby="conv-title">
         <h2 id="conv-title">Ask about it</h2>
-        <p class="hint">Try “What happens if I leave after four months?”, “Skip to payment terms”, or “Read clause 6.3 slowly”.</p>
+        <p class="hint" id="ask-hint">Try “What happens if I leave after four months?”, “Skip to payment terms”, or “Read clause 6.3 slowly”.</p>
         <ol id="log" class="log" aria-live="polite" data-empty="Your questions and SaySure's answers appear here."></ol>
       <!-- Voice-first dock -->
       <div id="dock" class="dock" hidden>
@@ -234,6 +238,29 @@
         <li><b>National Consumer Helpline</b><a href="tel:1915" class="help-num">1915</a><span>Complaints about insurance, banking, telecom, e-commerce and app terms (also 1800-11-4000).</span></li>
       </ul>
       <div class="actions"><button value="close" class="primary small">Close</button></div>
+    </form>
+  </dialog>
+
+  <!-- Connect an AI service (only on the computer SaySure runs on) -->
+  <dialog id="ai-dialog" aria-labelledby="ai-title">
+    <form method="dialog" class="dialog-inner">
+      <h2 id="ai-title">Get fuller explanations</h2>
+      <p class="sub">Without AI, SaySure explains from the document's own words. With a free AI key it explains in its own words, connects different parts, and answers any question about the document. Every answer still cites its source, and every number is checked.</p>
+      <fieldset class="ai-choices">
+        <legend>Service</legend>
+        <label><input type="radio" name="ai-service" value="gemini" checked> Google Gemini <span class="tag-free">Free</span></label>
+        <label><input type="radio" name="ai-service" value="groq"> Groq <span class="tag-free">Free</span> <span class="hint">also fast speech-to-text</span></label>
+        <label><input type="radio" name="ai-service" value="openai"> OpenAI <span class="hint">paid; natural voice</span></label>
+      </fieldset>
+      <p class="sub"><a id="ai-get" href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer">Get a free key</a> (sign in, create a key, copy it), then paste it here.</p>
+      <label for="ai-key" class="field-label">API key</label>
+      <input id="ai-key" type="password" autocomplete="off" spellcheck="false" placeholder="Paste your key">
+      <p id="ai-status" class="status" role="status"></p>
+      <ul id="ai-connected" class="ai-connected"></ul>
+      <div class="actions">
+        <button type="button" id="ai-save" class="primary small">Save and test</button>
+        <button value="close" class="text-btn">Close</button>
+      </div>
     </form>
   </dialog>
 

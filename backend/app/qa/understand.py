@@ -792,9 +792,87 @@ def detect(q: str) -> list[str]:
     return out
 
 
+_DOC_OVERVIEW = re.compile(r"\bsummar|\b(overview|what is this|what's this|about this|what does (?:this|it) say|"
+                          r"key points?|tell me about|explain (?:this|the|it|everything)|in short|gist|tl;?dr|what kind of|"
+                          r"what is it about|main idea|purpose of (?:this|the) (?:document|report|paper))\b", re.I)
+_DOC_MAIN = re.compile(r"\b(main (?:point|idea|message|argument|conclusion)|central idea|bottom line|takeaway|key message|"
+                       r"what does it conclude|conclusion)\b", re.I)
+
+
+def doc_answer(q: str, doc: IngestedDocument, analysis, role: Optional[str]) -> Optional[Understood]:
+    """Questions about a report, plan, letter...: summary, main point, the section a question is about."""
+    from app.qa import explain as ex
+    from app.analysis.genre import detect
+    intents = [n for n, pat in INTENTS if re.search(pat, q, re.I)]
+    if "explain" in intents:
+        r = explain_clause(q, doc, analysis, role)
+        if r:
+            return r
+    if "define" in intents:
+        r = define(q, doc, role)
+        if r:
+            return r
+    sec = re.search(r"\b(?:section|part|chapter|clause|point)\s+(\d+(?:\.\d+)*)\b", q, re.I)
+    if sec and doc.clause(sec.group(1)) is not None:
+        c = doc.clause(sec.group(1))
+        part = next((p for p in ex.model(doc).parts if p.head is c), None) or \
+            ex.Part(c, [c], [x for x in ex.model(doc).sents if x.clause is c or x.clause.parent_id == c.clause_id])
+        rows = ex.rows(part)
+        lines = ([Line(ex.table_summary(rows), rows[0].clause)] if rows else []) + \
+            [Line(simplify(x.text, role), x.clause) for x in (rows[:8] if rows else ex.key_sentences(part, 4))]
+        if lines:
+            return Understood("section", lines, f"{c.name}{', ' + (c.title.title() if c.title and c.title.isupper() else c.title) if c.title else ''}:")
+    if re.search(r"\b(next steps?|happen next|what next|what's next|what (?:should|do) (?:i|we) do|action items?|recommend\w*|"
+                 r"way forward|what (?:is|are) (?:being )?asked|to do next)\b", q, re.I):
+        acts = [p for p in ex.explain_points(doc) if p.heading in ("Next steps", "What it asks you to do") and p.clause is not None]
+        if acts:
+            return Understood("next_steps", [Line(p.text, p.clause) for p in acts], "Here is what it says to do next.")
+    if _DOC_MAIN.search(q):
+        pts = ex.main_point(doc, 2)
+        if pts:
+            return Understood("main_point", [Line(simplify(x.text, role), x.clause) for x in pts], "The main point is this.")
+    if _DOC_OVERVIEW.search(q):
+        g = detect(doc)
+        pts = [p for p in ex.explain_points(doc) if p.clause is not None][1:9]
+        lead = f"This is {g.label}{': ' + g.title if g.title else ''}."
+        return Understood("overview", [Line(p.text if p.say is None else p.say, p.clause) for p in pts], lead)
+    part = ex.section_for(q, doc)
+    if part is not None:
+        rows = ex.rows(part)
+        lines: list[Line] = []
+        extra = ex.extra_words(q, part)
+        focused = ex.relevant(q, doc, 3, within=part, need=extra) if extra else []
+        if focused:
+            title = part.title or part.head.name
+            return Understood("section", [Line(simplify(x.text, role), x.clause) for x in focused],
+                              f"{part.head.name}, {title}, covers this.")
+        if rows:
+            lines.append(Line(ex.table_summary(rows), rows[0].clause))
+            lines += [Line(simplify(x.text, role), x.clause) for x in rows[:8]]
+        else:
+            lines += [Line(simplify(x.text, role), x.clause) for x in ex.key_sentences(part, 4)]
+        if lines:
+            title = part.title or part.head.name
+            return Understood("section", lines, f"{part.head.name}, {title}, covers this.")
+    for intent in intents:
+        if intent in ("money", "dates", "period", "who"):
+            f = facts(doc)
+            fn = {"money": money, "dates": dates, "period": periods, "who": who}[intent]
+            r = fn(q, doc, f, role)
+            if r is not None:
+                return r
+    best = ex.relevant(q, doc, 3)
+    if best:
+        return Understood("relevant", [Line(simplify(x.text, role), x.clause) for x in best], None)
+    return None
+
+
 def answer(q: str, doc: IngestedDocument, analysis, role: Optional[str] = None) -> Optional[Understood]:
     from app.voice.normalize import normalize_transcript, translate_terms
+    from app.analysis.genre import is_agreement
     q = translate_terms(normalize_transcript(q))  # "kiraya kitna hai" -> rent how much; "four" -> 4
+    if not is_agreement(doc):
+        return doc_answer(q, doc, analysis, role)
     f = facts(doc)
     for intent in detect(q):
         fn = {

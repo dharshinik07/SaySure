@@ -12,7 +12,7 @@
   const T = {
     "Get help": ["உதவி", "मदद"],
     "End session": ["முடி", "खत्म करें"],
-    "SaySure explains what an agreement says. It is not legal advice.":
+    "SaySure explains what your documents and agreements say. It is not legal advice.":
       ["ஒப்பந்தம் என்ன சொல்கிறது என்பதை SaySure விளக்குகிறது. இது சட்ட ஆலோசனை அல்ல.",
        "SaySure बताता है कि अनुबंध में क्या लिखा है। यह कानूनी सलाह नहीं है।"],
     "Talk to your agreement.": ["உங்கள் ஒப்பந்தத்துடன் பேசுங்கள்.", "अपने अनुबंध से बात कीजिए।"],
@@ -141,9 +141,30 @@
     "Every clause": ["ஒவ்வொரு பிரிவும்", "हर क्लॉज़"],
     "General meaning, not from your document": ["பொது அர்த்தம், உங்கள் ஆவணத்திலிருந்து அல்ல", "सामान्य अर्थ, आपके दस्तावेज़ से नहीं"],
     "Worked out from the clause": ["பிரிவிலிருந்து கணக்கிடப்பட்டது", "क्लॉज़ से हिसाब लगाया गया"],
-    "Basic mode: answers are worked out from the agreement's own words, without AI. Tap a clause to see the exact text. Add a free Gemini or Groq key for fuller explanations.":
+    "Basic mode: answers are worked out from the document's own words, without AI. Tap a source to see the exact text. Connect a free Gemini or Groq key for fuller explanations.":
       ["அடிப்படை முறை: AI இல்லாமல், ஒப்பந்தத்தின் சொந்த வார்த்தைகளிலிருந்து பதில்கள் கண்டறியப்படுகின்றன. சரியான உரையைப் பார்க்கப் பிரிவைத் தட்டுங்கள். முழு விளக்கத்திற்கு இலவச Gemini அல்லது Groq key சேர்க்கவும்.",
        "बेसिक मोड: जवाब बिना AI के, अनुबंध के अपने शब्दों से निकाले जाते हैं। सही शब्द देखने के लिए क्लॉज़ पर टैप करें। पूरी व्याख्या के लिए मुफ़्त Gemini या Groq key जोड़ें।"],
+    "Connect a free AI": ["இலவச AI-ஐ இணை", "मुफ़्त AI जोड़ें"],
+    "Manage AI": ["AI-ஐ நிர்வகி", "AI प्रबंधित करें"],
+    "AI explanations are on": ["AI விளக்கங்கள் இயக்கத்தில்", "AI व्याख्या चालू है"],
+    "Basic mode: SaySure explains using the document's own words. Connect a free AI key for fuller explanations and answers.":
+      ["அடிப்படை முறை: ஆவணத்தின் சொந்த வார்த்தைகளைக் கொண்டு SaySure விளக்குகிறது. முழுமையான விளக்கத்துக்கு இலவச AI key-ஐ இணையுங்கள்.",
+       "बेसिक मोड: SaySure दस्तावेज़ के अपने शब्दों से समझाता है। पूरी व्याख्या के लिए मुफ़्त AI key जोड़ें।"],
+    "Whoever runs this SaySure can add a free Gemini or Groq key.": ["இந்த SaySure-ஐ இயக்குபவர் இலவச Gemini அல்லது Groq key-ஐச் சேர்க்கலாம்.", "इस SaySure को चलाने वाला मुफ़्त Gemini या Groq key जोड़ सकता है।"],
+    "Get fuller explanations": ["முழுமையான விளக்கங்கள் பெறுங்கள்", "पूरी व्याख्या पाएँ"],
+    "Save and test": ["சேமித்துச் சோதி", "सहेजें और जाँचें"],
+    "Paste your key first.": ["முதலில் key-ஐ ஒட்டுங்கள்.", "पहले key चिपकाएँ।"],
+    "Testing the key…": ["key சோதிக்கப்படுகிறது…", "key जाँची जा रही है…"],
+    "Remove": ["நீக்கு", "हटाएँ"],
+    "resting after an error": ["பிழைக்குப் பின் ஓய்வில்", "त्रुटि के बाद रुका है"],
+    "Every section": ["ஒவ்வொரு பகுதியும்", "हर हिस्सा"],
+    "Sections": ["பகுதிகள்", "हिस्से"],
+    "Try “What is the main point?”, “What does section 2 say?”, or “Explain every section”.":
+      ["“முக்கியக் கருத்து என்ன?”, “பகுதி 2 என்ன சொல்கிறது?”, அல்லது “ஒவ்வொரு பகுதியையும் விளக்கு” என்று முயலுங்கள்.",
+       "“मुख्य बात क्या है?”, “सेक्शन 2 में क्या है?”, या “हर हिस्सा समझाओ” आज़माइए।"],
+    "Report": ["அறிக்கை", "रिपोर्ट"], "Proposal": ["திட்ட முன்மொழிவு", "प्रस्ताव"], "Letter": ["கடிதம்", "पत्र"],
+    "Notice": ["அறிவிப்பு", "सूचना"], "Resume": ["சுயவிவரம்", "बायोडाटा"], "Invoice": ["பில்", "बिल"],
+    "Research paper": ["ஆய்வுக் கட்டுரை", "शोध पत्र"], "Policy": ["கொள்கை", "नीति"], "Manual": ["வழிகாட்டி", "गाइड"],
     "Red": ["சிவப்பு", "लाल"], "Amber": ["மஞ்சள்", "पीला"], "Green": ["பச்சை", "हरा"],
   };
 
