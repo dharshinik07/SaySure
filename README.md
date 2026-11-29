@@ -76,8 +76,8 @@ and restart. Model names are configurable in `.env`.
 ```bash
 cd backend
 pip install -r requirements-dev.txt && playwright install chromium
-pytest                              # 84 unit + API tests
-python -m tests.e2e.run_e2e         # 33 browser checks through the running app (both modes)
+pytest                              # 86 unit + API tests
+python -m tests.e2e.run_e2e         # 35 browser checks through the running app (both modes)
 python scripts/eval_extraction.py   # risk-flag / extraction evaluation vs. gold labels
 ```
 
@@ -111,6 +111,8 @@ question  -> mishearing fixes -> navigation command? -> BM25 retrieval over clau
   "lean" → "lien" and "e m i" → "EMI".
 - **Numbers:** Indian formatting (1,50,000; "1.5 lakh"), always read back before answering.
 - **Errors:** every error is spoken and shown, with a one-tap **Try again**.
+- **Ambiguous questions (AI mode):** SaySure asks which one with tappable choices instead of guessing
+  ("Do you mean the security deposit or what is deducted from it?"). In basic mode both matching clauses are shown.
 
 ## API
 
@@ -136,6 +138,8 @@ question  -> mishearing fixes -> navigation command? -> BM25 retrieval over clau
   (Whisper). Browser recognition is set to Indian English.
 - Accuracy numbers come from three sample agreements written for testing. Real agreements are needed
   for honest numbers.
+- Screens are tested at phone (390px), tablet (820px) and desktop (1024–1440px) widths; on desktop the
+  conversation and mic sit beside the document.
 - Photos get rotation and contrast fixes only. Lettered sub-clauses (a), (b) stay inside their parent clause.
 - Answers aren't streamed, so the first audio in AI mode takes a few seconds.
 
@@ -143,5 +147,5 @@ question  -> mishearing fixes -> navigation command? -> BM25 retrieval over clau
 
 - [x] Code on GitHub, public, **starts without any secret keys** (basic mode)
 - [ ] YouTube demo, up to 3 minutes (script in `docs/demo-script.md`)
-- [ ] Pitch deck PDF (problem, users, dependencies, launch plan; outline in `docs/pitch-deck.md`)
+- [x] Pitch deck PDF: `docs/SaySure-pitch-deck.pdf` (source: `docs/deck/deck.html`)
 - [ ] Live link (optional): Render blueprint included
