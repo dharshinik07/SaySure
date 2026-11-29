@@ -24,6 +24,25 @@ page as proof. SaySure explains; it is not legal advice.
    Tapping the mic while SaySure is talking interrupts it.
 6. **End session** deletes the document.
 
+**More than the core flow** (all from the blueprint, all working in the app):
+- **Tamil and Hindi** (header language switch). The interface, briefing, answers, risk reasons, quiz and read-back
+  switch language; quotes from an English document stay exact and are read with an English voice, the explanation
+  with a Tamil or Hindi voice. Code-mixed speech works: "clause 6.3 medhuva padi", "kiraya kitna hai?", "wapas jao".
+- **"I'm the tenant"**: say or tap your role; risks are re-scored for you and marked *For you* (tenant/owner,
+  student/employee, borrower/guarantor).
+- **Quick check**: a short spoken quiz on what the document says; answer by voice ("the second one", "doosra wala") or tap.
+  A wrong answer replays the clause.
+- **Reminders**: due dates and monthly payments become a calendar file (Google, Outlook, Apple) with an alert a day before.
+- **Questions to ask** the other party for each risk, and a **free legal help** card (NALSA 15100, Tele-Law 14454,
+  National Consumer Helpline 1915). Never "safe to sign".
+- **Compare versions**: upload the old or new version and hear what changed, clause by clause.
+- **Share** a summary to WhatsApp, only after you tick consent, with no names or ID numbers.
+- **Save for later**, encrypted for 7 days with a key that stays in your browser. Off by default.
+- **Capture**: PDF, phone photo (auto-crop and straighten), pasted text, or a link to online terms.
+- **Record a spoken agreement** (a landlord or manager call), only after everyone consents. SaySure writes it down
+  with times and plays back "what was promised" in the exact words said ("At 0:25, someone said: …"), then answers
+  questions citing the moment. It reminds you to get spoken promises in writing.
+
 **Any document, not only agreements.** Documents without numbered clauses (reports, notices, letters) are split
 into titled sections by their headings and explained section by section, with "Section 2, p. 1" citations.
 SaySure says plainly when a document doesn't look like an agreement.
@@ -37,7 +56,7 @@ automatically and says why: briefings, answers, voice input and speech keep work
 |---|---|---|
 | Briefing and answers | The agreement's **own sentences**, picked by relevance and cited. Nothing is generated, so nothing can be invented | Plain-English explanations from OpenAI. Every claim cites a clause and is **verified** against it; unsupported claims are dropped |
 | Risk flags | Rule-based checks on clause text | Rules + AI reasoning, merged |
-| Voice input | Browser speech recognition (Chrome/Edge, `en-IN`) | OpenAI Whisper with a legal-vocabulary prompt |
+| Voice input | Browser speech recognition (Chrome/Edge; `en-IN`, `ta-IN`, `hi-IN`) | OpenAI Whisper with a legal-vocabulary prompt and the chosen language |
 | Voice output | Browser voice | OpenAI text-to-speech (browser voice as fallback) |
 
 Both modes share number read-back, mishearing fixes, navigation commands, interruption, obligations,
@@ -85,8 +104,8 @@ and restart. Model names are configurable in `.env`.
 ```bash
 cd backend
 pip install -r requirements-dev.txt && playwright install chromium
-pytest                              # 93 unit + API tests
-python -m tests.e2e.run_e2e         # 48 browser checks through the running app (both modes)
+pytest                              # 162 unit + API tests
+python -m tests.e2e.run_e2e         # 73 browser checks through the running app (both modes)
 python scripts/eval_extraction.py   # risk-flag / extraction evaluation vs. gold labels
 ```
 
@@ -128,11 +147,18 @@ question  -> mishearing fixes -> navigation command? -> BM25 retrieval over clau
 | Method | Path | Purpose |
 |---|---|---|
 | GET | `/api/health` | Status and mode |
-| POST | `/api/documents` | Upload (`file`). Returns clauses, type and rule flags, and creates a session |
-| POST | `/api/sessions/{id}/analyze` | Briefing, risks and obligations (basic or AI) |
-| POST | `/api/sessions/{id}/ask` | `{"text"}`. Returns a navigation result or a cited answer |
-| POST | `/api/transcribe` | Whisper (`audio`, AI mode). Returns text and read-back |
-| POST | `/api/readback` | `{"text"}`. Returns normalized text and read-back (any mode) |
+| POST | `/api/documents` | Upload (`file`, or `text`, or `url`). Returns clauses, type and rule flags, and creates a session |
+| POST | `/api/verbal` | A recorded conversation (`consent=all` plus `audio` or timed `utterances`). Creates a session |
+| POST | `/api/sessions/{id}/analyze` | `{"language"}`. Briefing, risks and obligations (basic or AI) |
+| POST | `/api/sessions/{id}/ask` | `{"text","language"}`. Returns a navigation result, a role change or a cited answer |
+| POST | `/api/sessions/{id}/language` | `{"language": "en"/"ta"/"hi"}`. Re-makes the briefing in that language |
+| POST | `/api/sessions/{id}/role` | `{"role"}`. Re-scores risks for the user's side |
+| POST | `/api/sessions/{id}/quiz`, `/quiz/answer` | Comprehension check |
+| GET | `/api/sessions/{id}/calendar.ics` | Reminders for due dates and monthly payments |
+| POST | `/api/sessions/{id}/compare` | `file`: the other version. Returns what changed |
+| POST | `/api/sessions/{id}/save`, `/api/saved/{id}/open`, `/delete` | Optional encrypted save (7 days) |
+| POST | `/api/transcribe` | Whisper (`audio`, `language`; AI mode). Returns text and read-back |
+| POST | `/api/readback` | `{"text","language"}`. Returns normalized text and read-back (any mode) |
 | POST | `/api/tts` | `{"text","slow"}`. Returns speech (AI mode) |
 | GET | `/api/sessions/{id}/log` | Answers with their source clauses |
 | DELETE | `/api/sessions/{id}` | End session and delete the document |
@@ -143,14 +169,58 @@ question  -> mishearing fixes -> navigation command? -> BM25 retrieval over clau
   environment). Requests follow OpenAI's documented Chat Completions (strict `json_schema`), Whisper
   and speech endpoints. Run one real document after adding a key.
 - **Basic mode quotes legal wording.** It is accurate and cited, but not simplified.
-- **Replies are in English.** Tamil, Hindi and code-mixed questions are understood best in AI mode
-  (Whisper). Browser recognition is set to Indian English.
+- **Tamil and Hindi wording needs a native speaker's review.** Fixed phrases are translated by hand; in basic
+  mode quotes stay in the document's own language. Kannada (named in the blueprint) is not added yet.
+  Browser speech in Tamil/Hindi depends on the device having those voices (Android and Edge usually do).
+- **Recorded conversations** don't separate speakers ("someone said"). Without a key they rely on the
+  browser's live captions, which need Chrome or Edge.
 - Accuracy numbers come from three sample agreements written for testing. Real agreements are needed
   for honest numbers.
 - Screens are tested at phone (390px), tablet (820px) and desktop (1024–1440px) widths; on desktop the
   conversation and mic sit beside the document.
 - Photos get rotation and contrast fixes only. Lettered sub-clauses (a), (b) stay inside their parent clause.
-- Answers aren't streamed, so the first audio in AI mode takes a few seconds.
+- Answers aren't streamed, so the first audio in AI mode takes a few seconds (blueprint target: 1.5 s).
+- The stack is simpler than the blueprint's (Next.js, Supabase, LiveKit): one Python service and a
+  dependency-free PWA, so it runs anywhere without accounts. The provider layer is swappable as asked.
+
+## Blueprint traceability
+
+Every requirement in *SaySure – Existing Technologies, Gaps and Build Blueprint*, and where it lives.
+
+| Blueprint item | Status | Where |
+|---|---|---|
+| **MVP 1** Upload PDF or photo, auto-detect type | Done | `ingest/`, `analysis/classify.py` |
+| **MVP 2** Spoken and on-screen 60-second briefing | Done | `qa/briefing.py`, player in `app.js` / `voice.js` |
+| **MVP 3** Voice Q&A with clause citations | Done | `qa/answer.py`, `qa/basic.py`, `voice.js` |
+| **MVP 4** Red/Amber/Green flags, top 5 risks | Done | `analysis/rules.py`, `analysis/assess.py` |
+| **MVP 5** Obligations with dates and amounts | Done | `analysis/timeline.py`, *What you owe* tab |
+| **MVP 6** English plus an Indian language | Done: Tamil **and** Hindi | `i18n.py`, `frontend/i18n.js` |
+| **V2** More languages, code-mix | Code-mix done; Kannada not yet | `voice/normalize.py`, `tests/test_languages.py` |
+| **V2** Comprehension quiz | Done | `qa/quiz.py`, *Quick check* |
+| **V2** Reminders and calendar export | Done (.ics, monthly repeat, alert the day before) | `features.py` |
+| **V2** Compare two versions, "what changed" | Done | `analysis/compare.py` |
+| **V2** WhatsApp summary card with consent | Done | Share dialog |
+| **V3** Verbal agreement capture (G13), with consent | Done | `verbal.py`, Record dialog |
+| **V3** Questions to ask the other party | Done | `analysis/ask_questions.py` |
+| **V3** Lawyer / legal-aid referral | Done (NALSA, Tele-Law, consumer helpline) | Help dialog |
+| V3 Browser extension; B2B plan | Not built (out of prototype scope) | Pitch deck |
+| **Pipeline** capture: PDF, photo, text paste, URL | Done (URL fetch is SSRF-safe) | `ingest/sources.py`, `ingest/photo.py` |
+| Clause segmentation with numbering and cross-reference graph | Done; headings for unnumbered docs | `ingest/segment.py` |
+| Type-specific checklist | Done | `analysis/classify.py` |
+| Structured JSON extraction with source spans (Appendix A schema) | Done (AI mode, strict `json_schema`) | `analysis/extract.py` |
+| Rules + LLM risk assessment | Done | `analysis/assess.py` |
+| Retrieval, mandatory citations, verification pass | Done | `qa/retrieve.py`, `qa/answer.py` |
+| Voice: VAD, interruption, TTS in chosen language | Done (not streamed) | `voice.js` |
+| Memory: timeline, reminders, encrypted saved docs | Done | `storage.py` |
+| "This agreement does not mention that." | Done | `qa/answer.py` |
+| Numbers/dates normalised and read back | Done, in all three languages | `voice/numbers.py` |
+| Not legal advice; lawyer prompt on high risk | Done | everywhere |
+| Mask PII before model calls; IDs never spoken | Done | `privacy/` |
+| Delete at session end; never train on user data | Done (memory only; no training) | `sessions.py` |
+| Log every answer with its sources | Done | `GET /api/sessions/{id}/log` |
+| Appendix B runtime prompt | Used verbatim as the system prompt | `qa/prompts.py` |
+| Evaluation: clause/flag F1, type accuracy | F1 1.00, 3/3 on the samples (target 0.85) | `scripts/eval_extraction.py` |
+| Evaluation: faithfulness, number accuracy, WER, latency, user study | Needs a live key and real users | Limitations |
 
 ## Submission checklist (Round 2)
 
