@@ -15,7 +15,9 @@
   let rec = null;                // { recorder, stream, ctx, raf, chunks }
   let busy = false;
 
-  const status = (msg) => { $("mic-status").textContent = msg || ""; };
+  const L = (en) => (window.Lang ? window.Lang.t(en) : en);
+  const lang = () => window.Lang?.code || "en";
+  const status = (msg) => { $("mic-status").textContent = msg ? L(msg) : ""; };
   const sid = () => window.SaySure?.state.sid;
 
   // ---------- speaking: a queue of sentences ----------
@@ -68,18 +70,37 @@
     q.hooks?.onPause?.(q.index);
   }
 
+  let warnedVoice = false;
+  function voiceFor(voices, code) {
+    return voices.find((x) => x.lang === code) || voices.find((x) => x.lang?.replace("_", "-").startsWith(code.slice(0, 2)));
+  }
+
+  // Speak one sentence. In Tamil or Hindi the sentence is split into script runs, so a quote from
+  // an English document is read by an English voice and the explanation by a Tamil/Hindi voice.
   async function browserSay(text, slow, token, done) {
     const voices = await voicesReady();
     if (token !== speakToken) return;
     if (!voices.length) { cannotSpeak(token); return; }
-    const u = new SpeechSynthesisUtterance(text);
-    u.lang = "en-IN";
-    u.rate = slow ? 0.75 : 0.95;
-    const v = voices.find((x) => x.lang === "en-IN") || voices.find((x) => x.lang?.startsWith("en"));
-    if (v) u.voice = v;
-    u.onend = () => { if (token === speakToken) done(); };
-    u.onerror = (e) => { if (e.error !== "interrupted" && e.error !== "canceled") cannotSpeak(token); };
-    speechSynthesis.speak(u);
+    const parts = window.Lang ? window.Lang.runs(text) : [{ text, lang: "en-IN" }];
+    let i = 0;
+    const sayNext = () => {
+      if (token !== speakToken) return;
+      if (i >= parts.length) { done(); return; }
+      const part = parts[i++];
+      const u = new SpeechSynthesisUtterance(part.text);
+      let v = voiceFor(voices, part.lang);
+      if (!v && part.lang !== "en-IN") {
+        if (!warnedVoice) { warnedVoice = true; status("This browser has no voice for this language, so the briefing is read in English where needed. Text on screen is in your language."); }
+        v = voiceFor(voices, "en-IN");
+      }
+      u.lang = v?.lang || part.lang;
+      if (v) u.voice = v;
+      u.rate = slow ? 0.75 : 0.95;
+      u.onend = sayNext;
+      u.onerror = (e) => { if (e.error !== "interrupted" && e.error !== "canceled") cannotSpeak(token); };
+      speechSynthesis.speak(u);
+    };
+    sayNext();
   }
 
   async function playItem() {
@@ -173,6 +194,7 @@
   function runResult(r, ui) {
     if (r.kind === "control") {
       if (r.action === "stop") { stop(); return; }
+      if (r.action === "quiz") { ui.startQuiz?.(); return; }
       if (r.action === "repeat") {
         if (lastSpoken.items) speakQueue([lastSpoken.items[lastSpoken.index]], { slow: r.slow || lastSpoken.slow });
         return;
@@ -197,16 +219,16 @@
   let pending = null; // transcript waiting for "yes" / "no" after a read-back
   function failed(msg) {
     failures++;
-    const extra = failures >= 2 ? " You can also type your question below." : "";
-    status(msg + extra);
-    speak(msg + extra);
+    const extra = failures >= 2 ? L(" You can also type your question below.") : "";
+    status(L(msg) + extra);
+    speak(L(msg) + extra);
     if (failures >= 2) $("ask-input").focus();
   }
   function succeeded() { failures = 0; status(""); }
 
   // Spoken "yes" / "no" answers the read-back (English, Tamil, Hindi).
-  const YES = /^(yes|yeah|yep|correct|right|ok(ay)?|sure|haan|ha|aama|aamaa|sari|seri)\b/i;
-  const NO = /^(no|nope|wrong|not right|illa|illai|nahi|nahin)\b/i;
+  const YES = /^(yes|yeah|yep|correct|right|ok(ay)?|sure|haan|han|ha|ji|aama|aamaa|aam|sari|seri|ஆமா|ஆமாம்|ஆம்|சரி|हाँ|हां|हा|जी|ठीक)(?![\p{L}\p{M}])/iu;
+  const NO = /^(no|nope|wrong|not right|illa|illai|venda|nahi|nahin|na|இல்ல|இல்லை|வேண்டாம்|नहीं|नही|ना|गलत|ग़लत)(?![\p{L}\p{M}])/iu;
 
   function handleHeard(text, rb) {
     if (pending && YES.test(text.trim())) { const q = pending; closeConfirm(); window.SaySure.ask(q); return; }
@@ -292,6 +314,7 @@
       const ext = blob.type.includes("mp4") ? "mp4" : blob.type.includes("ogg") ? "ogg" : "webm";
       fd.append("audio", blob, `speech.${ext}`);
       if (sid()) fd.append("session_id", sid());
+      fd.append("language", lang());
       const res = await fetch("/api/transcribe", { method: "POST", body: fd });
       const body = await res.json().catch(() => ({}));
       if ((res.status === 502 || res.status === 503) && window.SaySure) {
@@ -319,7 +342,7 @@
     pending = text;
     $("confirm-text").textContent = `“${text}” ${prompt}`;
     $("confirm").hidden = false;
-    speak(`${prompt} Say yes, or no.`);
+    speak(`${prompt} ${L("Say yes, or no.")}`);
     $("confirm-yes").onclick = () => { closeConfirm(); stop(); window.SaySure.ask(text); };
     $("confirm-edit").onclick = () => { closeConfirm(); editText(text); };
     $("confirm-yes").focus();
@@ -334,13 +357,13 @@
       return;
     }
     const r = new SR();
-    r.lang = "en-IN"; r.interimResults = false; r.maxAlternatives = 1;
+    r.lang = window.Lang?.speech || "en-IN"; r.interimResults = false; r.maxAlternatives = 1;
     micState(true);
     status("Listening… pause when you're done.");
     r.onresult = async (e) => {
       const raw = e.results[0][0].transcript;
       try {
-        const res = await fetch("/api/readback", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text: raw }) });
+        const res = await fetch("/api/readback", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text: raw, language: lang() }) });
         const body = await res.json();
         if (!res.ok) throw new Error(body.error);
         succeeded();

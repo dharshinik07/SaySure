@@ -10,6 +10,7 @@ _MONTH = r"(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul
 
 _PATTERNS = [
     ("money", re.compile(r"(?:₹|rs\.?|inr|rupees)\s*(\d[\d,]*(?:\.\d+)?)\s*(lakhs?|crores?|k|thousand)?", re.I)),
+    ("money", re.compile(r"(\d[\d,]*(?:\.\d+)?)\s*(lakhs?|crores?|k|thousand)\s*(?:rupees)?(?!\w)", re.I)),
     ("money", re.compile(r"(\d[\d,]*(?:\.\d+)?)\s*(lakhs?|crores?|k|thousand)?\s*(?:rupees|rs\b|inr)", re.I)),
     ("money", re.compile(r"\b(\d[\d,]*(?:\.\d+)?)\s*(lakhs?|crores?)\b", re.I)),
     ("percent", re.compile(r"\b(\d+(?:\.\d+)?)\s*(?:%|percent|per cent)", re.I)),
@@ -41,6 +42,8 @@ def indian_format(n: float) -> str:
 
 def find_values(text: str) -> list[dict]:
     """Return heard values with a clear spoken form, in order of appearance."""
+    from app.voice.normalize import translate_terms
+    text = translate_terms(text)  # '25 hazaar rupaye' -> '25 thousand rupees', '4 महीने' -> '4 months'
     taken: list[tuple[int, int]] = []
     found: list[tuple[int, dict]] = []
 
@@ -68,10 +71,23 @@ def find_values(text: str) -> list[dict]:
     return [v for _, v in sorted(found, key=lambda x: x[0])]
 
 
-def readback(text: str) -> dict:
+def readback(text: str, lang: str = "en") -> dict:
+    from app import i18n
     values = find_values(text)
     if not values:
         return {"needed": False, "values": [], "prompt": None}
-    spoken = [v["spoken"] for v in values]
-    joined = spoken[0] if len(spoken) == 1 else ", ".join(spoken[:-1]) + " and " + spoken[-1]
-    return {"needed": True, "values": values, "prompt": f"I heard {joined}. Is that right?"}
+    spoken = []
+    for v in values:
+        if v["kind"] == "money" and i18n.norm(lang) != "en":
+            spoken.append(i18n.t("rupees", lang, n=v["spoken"].replace(" rupees", "")))
+        elif v["kind"] == "percent" and i18n.norm(lang) != "en":
+            spoken.append(i18n.t("percent", lang, n=v["spoken"].replace(" percent", "")))
+        elif v["kind"] == "duration" and i18n.norm(lang) != "en":
+            m = re.match(r"(\S+)\s+(day|week|month|year)s?", v["spoken"], re.I)
+            units = {"hi": {"day": "दिन", "week": "हफ़्ते", "month": "महीने", "year": "साल"},
+                     "ta": {"day": "நாள்", "week": "வாரம்", "month": "மாதம்", "year": "ஆண்டு"}}[i18n.norm(lang)]
+            spoken.append(f"{m.group(1)} {units[m.group(2).lower()]}" if m else v["spoken"])
+        else:
+            spoken.append(v["spoken"])
+    joined = spoken[0] if len(spoken) == 1 else ", ".join(spoken[:-1]) + f" {i18n.t('and', lang)} " + spoken[-1]
+    return {"needed": True, "values": values, "prompt": i18n.t("readback", lang, values=joined)}

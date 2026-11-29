@@ -71,9 +71,9 @@ class OpenAIProvider:
         except (KeyError, IndexError, json.JSONDecodeError) as e:
             raise ProviderError("OpenAI returned an unexpected response.") from e
 
-    def transcribe(self, audio: bytes, filename: str, prompt: Optional[str] = None) -> str:
+    def transcribe(self, audio: bytes, filename: str, prompt: Optional[str] = None, language: str = "en") -> str:
         boundary = uuid.uuid4().hex
-        fields = {"model": settings.asr_model, "language": "en", "response_format": "json"}
+        fields = {"model": settings.asr_model, "language": language, "response_format": "json"}
         if prompt:
             fields["prompt"] = prompt
         parts = []

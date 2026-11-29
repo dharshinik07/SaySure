@@ -61,7 +61,8 @@ def extract_pdf(data: bytes) -> tuple[list[PageText], list[str]]:
 
 
 def extract_image(data: bytes) -> tuple[list[PageText], list[str]]:
-    img = Image.open(io.BytesIO(data))
+    from app.ingest.photo import clean_photo
+    img = clean_photo(Image.open(io.BytesIO(data)))  # auto-crop + deskew (G9)
     text = _ocr_image(img)
     warnings = []
     if len(text.strip()) < settings.ocr_min_chars_per_page:

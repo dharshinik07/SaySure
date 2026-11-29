@@ -8,6 +8,12 @@ from app.models.schemas import IngestedDocument
 
 def ingest(filename: str, data: bytes) -> IngestedDocument:
     pages, warnings = extract(filename, data)
+    return ingest_pages(filename, pages, warnings)
+
+
+def ingest_pages(filename: str, pages, warnings=None) -> IngestedDocument:
+    """Shared by files, pasted text and links."""
+    warnings = list(warnings or [])
     clauses = segment(pages)
     numbered = [c for c in clauses if c.clause_id != "preamble"]
     if not numbered:

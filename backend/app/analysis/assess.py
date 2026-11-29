@@ -23,6 +23,9 @@ class RiskFlag(BaseModel):
     reason: str
     source: str = Field(..., description="rule | ai | rule+ai")
     escalate: bool = False  # show the "talk to a lawyer" prompt
+    rules: list[str] = Field(default_factory=list)  # rule keys that found this (for personalisation)
+    personal: bool = False  # reason rewritten for the user's role
+    ask: list[str] = Field(default_factory=list)  # questions the user could ask the other party
 
 
 class Analysis(BaseModel):
@@ -41,6 +44,7 @@ def merge_flags(doc: IngestedDocument, rules: list[dict], ex: Optional[Extractio
         by_clause[f["clause"]] = RiskFlag(
             clause=f["clause"], page=f["page"], clause_title=clause[f["clause"]].title,
             severity=f["severity"], reason=f["reason"], source="rule", escalate=f["escalate"],
+            rules=f["rules"],
         )
     if ex is not None:
         for f in ex.red_flags:
@@ -58,6 +62,9 @@ def merge_flags(doc: IngestedDocument, rules: list[dict], ex: Optional[Extractio
                     clause=f.clause, page=c.page_start, clause_title=c.title,
                     severity=f.severity.value, reason=f.reason, source="ai", escalate=esc,
                 )
+    from app.analysis.ask_questions import questions_for
+    for f in by_clause.values():
+        f.ask = questions_for(f.rules)
     order = {c.clause_id: i for i, c in enumerate(doc.clauses)}
     return sorted(by_clause.values(), key=lambda f: order[f.clause])
 

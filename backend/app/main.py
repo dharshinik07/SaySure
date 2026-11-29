@@ -18,17 +18,21 @@ from starlette.staticfiles import StaticFiles
 
 from app.analysis.assess import Analysis, assess
 from app.analysis.classify import looks_like_agreement
+from app.analysis.personalise import ROLE_NAMES, personalise, roles_for
 from app.analysis.timeline import build_basic_timeline, build_timeline
 from app.config import settings
 from app.ingest.pipeline import ingest
 from app.llm import ProviderError, get_provider
 from app.qa.answer import answer_question
 from app.qa.basic import BASIC_NOTE, basic_answer, basic_briefing
-from app.qa.briefing import make_briefing
+from app.qa.answer import say_parts
+from app.qa.briefing import build_segments, make_briefing
+from app import features
 from app.sessions import store
 from app.voice.commands import parse_command
 from app.voice.normalize import normalize_transcript
 from app.voice.numbers import readback
+from app import i18n
 
 FRONTEND = Path(__file__).resolve().parents[2] / "frontend"
 
@@ -53,6 +57,7 @@ def _doc_payload(s) -> dict:
             for c in d.clauses
         ],
         "analysis": json.loads(s.analysis.model_dump_json()),
+        "roles": roles_for(s.analysis.document_type),
         "ai_configured": get_provider() is not None,
     }
 
@@ -77,22 +82,40 @@ async def health(request: Request):
     })
 
 
+def _ingest_source(form_text: str | None, url: str | None):
+    from app.ingest.pipeline import ingest_pages
+    from app.ingest.sources import fetch_url, html_to_pages, text_pages
+    if form_text:
+        return ingest_pages("Pasted text", text_pages(form_text))
+    name, data, kind = fetch_url(url)
+    if kind == "pdf":
+        return ingest(name, data)
+    pages = html_to_pages(data) if kind == "html" else text_pages(data.decode("utf-8", "replace"))
+    return ingest_pages(name, pages)
+
+
 async def upload(request: Request):
     form = await request.form()
     f = form.get("file")
-    if f is None or not hasattr(f, "read"):
-        return error(400, "Please choose a PDF to upload.")
-    data = await f.read()
-    if not data:
-        return error(400, "The file is empty.")
-    if len(data) > settings.max_upload_mb * 1024 * 1024:
-        return error(413, f"File is larger than {settings.max_upload_mb} MB.")
+    text, url = form.get("text"), form.get("url")
     try:
-        doc = await run_in_threadpool(ingest, f.filename or "document.pdf", data)
+        if isinstance(text, str) and text.strip() or isinstance(url, str) and url.strip():
+            # G9: pasted text or a link (for terms of service and policies online)
+            doc = await run_in_threadpool(_ingest_source, text if isinstance(text, str) and text.strip() else None,
+                                          url if isinstance(url, str) else None)
+        else:
+            if f is None or not hasattr(f, "read"):
+                return error(400, "Please choose a PDF or photo, paste text, or give a link.")
+            data = await f.read()
+            if not data:
+                return error(400, "The file is empty.")
+            if len(data) > settings.max_upload_mb * 1024 * 1024:
+                return error(413, f"File is larger than {settings.max_upload_mb} MB.")
+            doc = await run_in_threadpool(ingest, f.filename or "document.pdf", data)
     except ValueError as e:
         return error(400, str(e))
     except Exception:
-        return error(422, "We couldn't read this file. Is it a valid PDF?")
+        return error(422, "We couldn't read this. Is it a valid PDF, photo or web page?")
     if not any(c.text.strip() for c in doc.clauses):
         return error(422, "No readable text was found in this document.")
     # Offline first pass: document type + rule-based flags (instant, no AI)
@@ -113,34 +136,124 @@ def _fallback_notice(reason: str) -> str:
             "SaySure switched to basic mode: these are the agreement's own words, each with its clause.")
 
 
+def rebuild_briefing(s):
+    """Re-make the briefing after the risks change (role chosen). AI wording is kept;
+    only the 'Things to watch' part is rebuilt, so no new model call is needed."""
+    if s.mode == "basic" or s.briefing is None:
+        s.briefing = basic_briefing(s.doc, s.analysis, s.language)
+    else:
+        b, doc = s.briefing, s.doc
+        b.segments = build_segments(doc, b.sections, [], s.analysis if looks_like_agreement(doc) else None,
+                                    lambda ss: say_parts(ss, doc, s.language), s.language)
+        b.spoken = " ".join(x.say for x in b.segments)
+    return s.briefing
+
+
+def apply_role(s, role):
+    s.role = role
+    s.analysis = personalise(s.base_analysis or s.analysis, role)
+    return rebuild_briefing(s)
+
+
+def _timeline(s):
+    if s.mode == "ai" and s.analysis.extraction is not None:
+        t = build_timeline(s.analysis.extraction, s.doc)
+    else:
+        t = build_basic_timeline(s.doc)
+    return json.loads(t.model_dump_json()) if t else None
+
+
+def analysis_payload(s, notice) -> dict:
+    return {"mode": s.mode, "analysis": json.loads(s.analysis.model_dump_json()),
+            "briefing": json.loads(s.briefing.model_dump_json()), "timeline": _timeline(s),
+            "notice": notice, "role": s.role, "roles": roles_for(s.analysis.document_type), "language": s.language}
+
+
 def _basic_payload(s, notice: str) -> dict:
-    briefing = basic_briefing(s.doc, s.analysis)
-    s.briefing = briefing
-    return {"mode": "basic", "analysis": json.loads(s.analysis.model_dump_json()),
-            "briefing": json.loads(briefing.model_dump_json()),
-            "timeline": json.loads(build_basic_timeline(s.doc).model_dump_json()), "notice": notice}
+    s.mode = "basic"
+    s.base_analysis = s.base_analysis or s.analysis
+    s.briefing = None
+    apply_role(s, s.role)
+    return analysis_payload(s, notice)
+
+
+async def _read_language(request: Request, s) -> None:
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
+    if isinstance(body, dict) and body.get("language"):
+        s.language = i18n.norm(body["language"])
 
 
 async def analyze(request: Request):
     s = _session(request)
     if s is None:
         return error(404, "This session has ended. Please upload the document again.")
+    await _read_language(request, s)
     provider = get_provider()
     if provider is None:  # Basic mode: real, grounded output from the agreement's own sentences
         return JSONResponse(await run_in_threadpool(_basic_payload, s, BASIC_NOTE))
     try:
         analysis: Analysis = await run_in_threadpool(assess, s.doc, provider)
-        briefing = await run_in_threadpool(make_briefing, s.doc, analysis, provider)
+        briefing = await run_in_threadpool(make_briefing, s.doc, analysis, provider, s.language)
     except ProviderError as e:
         # Never dead-end: quota, rate limits or network problems fall back to basic mode.
         s.ai_down = str(e)
         return JSONResponse(await run_in_threadpool(_basic_payload, s, _fallback_notice(str(e))))
-    s.analysis, s.briefing, s.ai_down = analysis, briefing, None
-    timeline = build_timeline(analysis.extraction, s.doc)
-    return JSONResponse({"mode": "ai", "analysis": json.loads(analysis.model_dump_json()),
-                         "briefing": json.loads(briefing.model_dump_json()),
-                         "timeline": json.loads(timeline.model_dump_json()) if timeline else None,
-                         "notice": None})
+    s.mode, s.base_analysis, s.analysis, s.briefing, s.ai_down = "ai", analysis, analysis, briefing, None
+    if s.role:
+        apply_role(s, s.role)
+    return JSONResponse(analysis_payload(s, None))
+
+
+async def set_language(request: Request):
+    """Switch language mid-conversation; the briefing is re-made in that language."""
+    s = _session(request)
+    if s is None:
+        return error(404, "This session has ended. Please upload the document again.")
+    body = await request.json()
+    s.language = i18n.norm(body.get("language"))
+    provider = get_provider()
+    if s.mode == "ai" and provider is not None and not s.ai_down:
+        try:
+            s.briefing = await run_in_threadpool(make_briefing, s.doc, s.base_analysis or s.analysis, provider, s.language)
+        except ProviderError as e:
+            s.ai_down = str(e)
+            return JSONResponse(await run_in_threadpool(_basic_payload, s, _fallback_notice(str(e))))
+    await run_in_threadpool(apply_role, s, s.role)
+    return JSONResponse(analysis_payload(s, None))
+
+
+async def set_role(request: Request):
+    """G6: re-score the risks for the user's role."""
+    s = _session(request)
+    if s is None:
+        return error(404, "This session has ended. Please upload the document again.")
+    body = await request.json()
+    role = body.get("role") or None
+    if role is not None and role not in {r["id"] for r in roles_for(s.analysis.document_type)}:
+        return error(400, "That role doesn't fit this document.")
+    await run_in_threadpool(apply_role, s, role)
+    return JSONResponse(analysis_payload(s, None))
+
+
+_ROLE_WORDS = {"tenant": "tenant", "renter": "tenant", "owner": "owner", "landlord": "owner",
+               "student": "student", "intern": "student", "employee": "employee", "borrower": "borrower",
+               "guarantor": "guarantor"}
+
+
+def parse_role(text: str, s):
+    """'I'm the tenant', 'I am a student' -> personalise the risks."""
+    import re as _re
+    m = _re.match(r"^\s*(?:i\s*(?:'m| am)|i\s+m|me)\s+(?:the\s+|a\s+|an\s+)?(\w+)\b", text, _re.I)
+    if not m:
+        return None
+    role = _ROLE_WORDS.get(m.group(1).lower())
+    if role is None or role not in {r["id"] for r in roles_for(s.analysis.document_type)}:
+        return None
+    return {"kind": "role", "role": role,
+            "spoken": i18n.t("role_set", s.language, role=i18n.ROLE_NAMES[role][i18n.norm(s.language)])}
 
 
 async def ask(request: Request):
@@ -151,27 +264,34 @@ async def ask(request: Request):
         body = await request.json()
     except Exception:
         return error(400, "Send JSON like {\"text\": \"your question\"}.")
+    if body.get("language"):
+        s.language = i18n.norm(body["language"])
     text = normalize_transcript((body.get("text") or "").strip()[:1000])
     if not text:
         return error(400, "Please ask a question.")
     # Voice navigation commands first: they need no AI.
-    cmd = parse_command(text, s.doc, s.current_clause, s.nav_history)
+    cmd = parse_command(text, s.doc, s.current_clause, s.nav_history, s.language)
+    if cmd is None:
+        cmd = parse_role(text, s)
     if cmd is not None:
         if cmd["kind"] == "navigate":
             s.current_clause = cmd["clause_id"]
+        if cmd["kind"] == "role":
+            await run_in_threadpool(apply_role, s, cmd["role"])
+            cmd.update(analysis_payload(s, None))
         return JSONResponse({**cmd, "question": text})
     provider = get_provider()
     t0 = time.time()
     result = None
     if provider is not None and not s.ai_down:
         try:
-            result = await run_in_threadpool(answer_question, text, s.doc, s.index, s.analysis, provider)
+            result = await run_in_threadpool(answer_question, text, s.doc, s.index, s.analysis, provider, s.language)
         except ProviderError as e:
             s.ai_down = str(e)
-            result = await run_in_threadpool(basic_answer, text, s.doc, s.index, s.analysis)
+            result = await run_in_threadpool(basic_answer, text, s.doc, s.index, s.analysis, s.language)
             result.notices[0] = _fallback_notice(str(e))  # replaces the generic basic-mode note
     if result is None:
-        result = await run_in_threadpool(basic_answer, text, s.doc, s.index, s.analysis)
+        result = await run_in_threadpool(basic_answer, text, s.doc, s.index, s.analysis, s.language)
     payload = json.loads(result.model_dump_json())
     s.qa_log.append({"question": text, "answer": payload, "latency_ms": int((time.time() - t0) * 1000)})
     return JSONResponse(payload)
@@ -198,17 +318,19 @@ async def transcribe(request: Request):
     prompt = LEGAL_VOCAB
     sid = form.get("session_id")
     s = store.get(sid) if isinstance(sid, str) else None
+    lang = i18n.norm(form.get("language") if isinstance(form.get("language"), str) else (s.language if s else "en"))
     if s is not None:
         titles = ", ".join(sorted({c.title for c in s.doc.clauses if c.title}))[:400]
         prompt = f"{prompt}. {titles}"
     try:
-        text = await run_in_threadpool(provider.transcribe, audio, f.filename or "speech.webm", prompt)
+        text = await run_in_threadpool(provider.transcribe, audio, f.filename or "speech.webm", prompt,
+                                       i18n.WHISPER_CODES[lang])
     except ProviderError as e:
         return error(502, str(e))
     if not text.strip():
         return error(422, "Sorry, I didn't catch that. Could you say it again?")
     text = normalize_transcript(text)
-    return JSONResponse({"text": text, "readback": readback(text)})
+    return JSONResponse({"text": text, "readback": readback(text, lang)})
 
 
 async def readback_endpoint(request: Request):
@@ -220,7 +342,7 @@ async def readback_endpoint(request: Request):
     text = normalize_transcript((body.get("text") or "").strip()[:1000])
     if not text:
         return error(422, "Sorry, I didn't catch that. Could you say it again?")
-    return JSONResponse({"text": text, "readback": readback(text)})
+    return JSONResponse({"text": text, "readback": readback(text, i18n.norm(body.get("language")))})
 
 
 async def tts(request: Request):
@@ -260,6 +382,15 @@ routes = [
     Route("/api/documents", upload, methods=["POST"]),
     Route("/api/sessions/{sid}/analyze", analyze, methods=["POST"]),
     Route("/api/sessions/{sid}/ask", ask, methods=["POST"]),
+    Route("/api/sessions/{sid}/role", set_role, methods=["POST"]),
+    Route("/api/sessions/{sid}/language", set_language, methods=["POST"]),
+    Route("/api/sessions/{sid}/quiz", features.quiz_start, methods=["POST"]),
+    Route("/api/sessions/{sid}/calendar.ics", features.calendar),
+    Route("/api/sessions/{sid}/compare", features.compare_versions, methods=["POST"]),
+    Route("/api/sessions/{sid}/save", features.save_session, methods=["POST"]),
+    Route("/api/saved/{doc_id}/open", features.open_saved, methods=["POST"]),
+    Route("/api/saved/{doc_id}/delete", features.delete_saved, methods=["POST"]),
+    Route("/api/sessions/{sid}/quiz/answer", features.quiz_answer, methods=["POST"]),
     Route("/api/sessions/{sid}/log", qa_log),
     Route("/api/transcribe", transcribe, methods=["POST"]),
     Route("/api/tts", tts, methods=["POST"]),

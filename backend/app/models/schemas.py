@@ -38,11 +38,15 @@ class Clause(BaseModel):
     @property
     def name(self) -> str:
         """'Clause 7.2' / 'Section 3' / 'The opening section'."""
+        if self.clause_id == "signatures":
+            return "The signature section"
         return "The opening section" if self.clause_id == "preamble" else f"{self.label} {self.clause_id}"
 
     @property
     def ref(self) -> str:
         """Mid-sentence form for speech: 'clause 7.2' / 'section 3' / 'the opening section'."""
+        if self.clause_id == "signatures":
+            return "the signature section"
         return "the opening section" if self.clause_id == "preamble" else f"{self.label.lower()} {self.clause_id}"
 
     @property
@@ -50,6 +54,8 @@ class Clause(BaseModel):
         """Human citation used on screen and in speech: 'Clause 7.2, page 4'."""
         if self.clause_id == "preamble":
             return f"Opening section, page {self.page_start}"
+        if self.clause_id == "signatures":
+            return f"Signatures, page {self.page_start}"
         return f"{self.label} {self.clause_id}, page {self.page_start}"
 
 

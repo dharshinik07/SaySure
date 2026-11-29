@@ -16,7 +16,7 @@ class Provider(Protocol):
                       small: bool = False) -> dict:
         """Chat completion forced to match `schema` (strict JSON schema)."""
 
-    def transcribe(self, audio: bytes, filename: str, prompt: Optional[str] = None) -> str:
+    def transcribe(self, audio: bytes, filename: str, prompt: Optional[str] = None, language: str = "en") -> str:
         """Speech to text."""
 
     def speak(self, text: str, slow: bool = False) -> tuple[bytes, str]:

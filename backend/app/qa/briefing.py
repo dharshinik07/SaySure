@@ -73,44 +73,52 @@ class Briefing(BaseModel):
     verification: list[dict] = Field(default_factory=list)
 
 
-CLOSING_SEGMENT = Segment(heading="Your turn", say=f"{CLOSING} Tap the mic and ask.",
-                          text="Want me to go deeper on any part? Tap the mic and ask.")
+CLOSING_SEGMENT = Segment(heading="Your turn", say=f"{CLOSING} Tap the mic and ask, or try a quick check.",
+                          text="Want me to go deeper on any part? Tap the mic and ask, or try a quick check.")
 
 
 def build_segments(doc: IngestedDocument, sections: list[BriefingSection], intro: list[str],
-                   analysis: Optional[Analysis], parts: Callable[[list[CitedSentence]], list[str]]) -> list[Segment]:
-    segs = [Segment(heading="Overview", say=x, text=x) for x in intro]
+                   analysis: Optional[Analysis], parts: Callable[[list[CitedSentence]], list[str]],
+                   lang: str = "en") -> list[Segment]:
+    from app import i18n
+    from app.privacy.speech import speakable
+    h = lambda x: i18n.heading(x, lang)  # noqa: E731
+    segs = [Segment(heading=h("Overview"), say=x, text=x) for x in intro]
     for sec in sections:
         for s, say in zip(sec.sentences, parts(sec.sentences)):
-            segs.append(Segment(heading=sec.heading, say=say, text=s.text, clause=s.clause,
+            segs.append(Segment(heading=h(sec.heading), say=speakable(say), text=s.text, clause=s.clause,
                                 page=s.page, citation=s.citation))
     if analysis is not None:
         for f in analysis.top_risks[:3]:
             c = doc.clause(f.clause)
-            segs.append(Segment(heading="Things to watch", say=f"{SEVERITY_WORD[f.severity]}, {c.ref}: {f.reason}",
-                                text=f.reason, clause=f.clause, page=f.page, citation=c.citation, severity=f.severity))
-    segs.append(CLOSING_SEGMENT)
+            why = i18n.reason(f.reason, lang)
+            segs.append(Segment(heading=h("Things to watch"), say=f"{i18n.severity(f.severity, lang)}, {c.ref if i18n.norm(lang) == 'en' else i18n.ref(c, lang)}: {why}",
+                                text=why, clause=f.clause, page=f.page, citation=c.citation, severity=f.severity))
+    closing = i18n.t("closing", lang)
+    segs.append(Segment(heading=h("Your turn"), say=closing, text=closing))
     return segs
 
 
-def risks_sentence(analysis: Analysis, n: int = 3, doc: Optional[IngestedDocument] = None) -> str:
+def risks_sentence(analysis: Analysis, n: int = 3, doc: Optional[IngestedDocument] = None, lang: str = "en") -> str:
+    from app import i18n
     top = analysis.top_risks[:n]
     if not top:
         return "I did not find clauses that stand out as risky, but please still read the key terms."
     parts = []
     for f in top:
         c = doc.clause(f.clause) if doc is not None else None
-        ref = c.ref if c is not None else ("the opening section" if f.clause == "preamble" else f"clause {f.clause}")
-        parts.append(f"{SEVERITY_WORD[f.severity]}, {ref}: {f.reason}")
-    return f"The top {len(top)} things to watch. " + " ".join(parts)
+        ref = (c.ref if i18n.norm(lang) == "en" else i18n.ref(c, lang)) if c is not None else f"clause {f.clause}"
+        parts.append(f"{i18n.severity(f.severity, lang)}, {ref}: {i18n.reason(f.reason, lang)}")
+    return f"The top {len(top)} things to watch. " + " ".join(parts) if i18n.norm(lang) == "en" else " ".join(parts)
 
 
-def make_briefing(doc: IngestedDocument, analysis: Analysis, provider: Provider) -> Briefing:
+def make_briefing(doc: IngestedDocument, analysis: Analysis, provider: Provider, lang: str = "en") -> Briefing:
+    from app import i18n
     from app.analysis.classify import looks_like_agreement
     agreement = looks_like_agreement(doc)
     model, contract, plan, limit = ((_LLMBriefing, BRIEFING_CONTRACT, SECTIONS, 2) if agreement
                                     else (_LLMDocBriefing, DOC_BRIEFING_CONTRACT, DOC_SECTIONS, 4))
-    user = (f"Document type: {analysis.document_type.value}\n\n{contract}\n\n"
+    user = (f"Document type: {analysis.document_type.value}\n\n{contract}\n{i18n.language_line(lang)}\n\n"
             f"DOCUMENT:\n{clauses_context(doc.clauses)}")
     raw = model.model_validate(provider.complete_json(
         RUNTIME_SYSTEM_PROMPT, user, strict_schema(model), "briefing"))
@@ -125,11 +133,11 @@ def make_briefing(doc: IngestedDocument, analysis: Analysis, provider: Provider)
         sents = to_sentences(claims, doc)
         sections.append(BriefingSection(key=key, heading=heading, sentences=sents))
         if sents:
-            spoken_parts.append(speak_sentences(sents, doc))
+            spoken_parts.append(speak_sentences(sents, doc, lang))
             texts += [s.text for s in sents]
 
-    risks = risks_sentence(analysis, doc=doc) if agreement else ""
-    segments = build_segments(doc, sections, [], analysis if agreement else None, lambda ss: say_parts(ss, doc))
+    risks = risks_sentence(analysis, doc=doc, lang=lang) if agreement else ""
+    segments = build_segments(doc, sections, [], analysis if agreement else None, lambda ss: say_parts(ss, doc, lang), lang)
     spoken = " ".join(s.say for s in segments)
     return Briefing(segments=segments, sections=sections, risks_spoken=risks, spoken=spoken,
                     display_numbers=display_numbers(texts),

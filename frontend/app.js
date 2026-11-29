@@ -16,6 +16,8 @@
     insurance: "Insurance policy", terms_of_service: "Terms of service", other: "Document",
   };
   const SEV_WORD = { red: "Red", amber: "Amber", green: "Green" };
+  const L = (en) => (window.Lang ? window.Lang.t(en) : en);
+  const lang = () => window.Lang?.code || "en";
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
   // ---------- helpers ----------
@@ -65,21 +67,26 @@
 
   async function upload(file) {
     if (!file) return;
-    window.Voice?.unlock(); // this tap allows the briefing to play by itself
     if (file.size > 20 * 1024 * 1024) { setStatus($("upload-status"), "That file is larger than 20 MB. Try a smaller PDF.", true); return; }
+    const fd = new FormData();
+    fd.append("file", file);
+    return submitSource(fd, file.name);
+  }
+
+  // A file, pasted text ({text}) or a link ({url}) all go through the same reading flow
+  async function submitSource(fd, label) {
+    window.Voice?.unlock(); // this tap allows the briefing to play by itself
     resetSteps();
-    $("reading-file").textContent = file.name;
+    $("reading-file").textContent = label;
     setStatus($("reading-status"), "");
     $("reading-back").hidden = true;
     $("reading-title").textContent = "Reading your document";
     show("screen-reading");
     step("read", "active");
-    const fd = new FormData();
-    fd.append("file", file);
     try {
       const data = await api("/api/documents", { method: "POST", body: fd });
       Object.assign(state, { sid: data.session_id, doc: data, analysis: data.analysis, aiConfigured: data.ai_configured, aiDown: false });
-      const sections = data.clauses.filter((c) => c.clause_id !== "preamble");
+      const sections = data.clauses.filter((c) => !["preamble", "signatures"].includes(c.clause_id));
       const isSections = sections.length && sections.every((c) => c.label === "Section");
       step("read", "done", `Read ${data.page_count} page${data.page_count === 1 ? "" : "s"}${data.used_ocr ? " (from a scan)" : ""}`);
       await sleep(250);
@@ -88,8 +95,11 @@
       const n = data.analysis.flags.filter((f) => f.severity !== "green").length;
       step("risks", "done", n ? `${n} clause${n === 1 ? "" : "s"} worth a closer look` : "No risky clauses flagged");
       step("brief", "active", state.aiConfigured ? "Writing your briefing and checking every point…" : "Preparing your spoken briefing");
-      const an = await api(`/api/sessions/${state.sid}/analyze`, { method: "POST" });
-      Object.assign(state, { analysis: an.analysis, briefing: an.briefing, timeline: an.timeline, mode: an.mode, notice: an.notice });
+      const an = await api(`/api/sessions/${state.sid}/analyze`, {
+        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ language: lang() }),
+      });
+      Object.assign(state, { analysis: an.analysis, briefing: an.briefing, timeline: an.timeline, mode: an.mode,
+                             notice: an.notice, roles: an.roles || [], role: an.role });
       if (an.mode === "basic" && state.aiConfigured) state.aiDown = true;
       step("brief", "done", "Briefing ready");
       await sleep(300);
@@ -103,8 +113,35 @@
       document.querySelectorAll('[data-state="active"]').forEach((li) => (li.dataset.state = "failed"));
     } finally {
       $("file").value = "";
+      $("camera").value = "";
     }
   }
+
+  $("camera").addEventListener("change", (e) => upload(e.target.files[0]));
+  for (const [btn, form] of [["show-paste", "paste-form"], ["show-link", "link-form"]]) {
+    $(btn).addEventListener("click", () => {
+      const open = $(form).hidden;
+      $("paste-form").hidden = true; $("link-form").hidden = true;
+      $("show-paste").setAttribute("aria-expanded", "false"); $("show-link").setAttribute("aria-expanded", "false");
+      $(form).hidden = !open;
+      $(btn).setAttribute("aria-expanded", String(open));
+      if (open) $(form).querySelector("textarea, input").focus();
+    });
+  }
+  $("paste-form").addEventListener("submit", (e) => {
+    e.preventDefault();
+    const text = $("paste-text").value.trim();
+    if (!text) return;
+    const fd = new FormData(); fd.append("text", text);
+    submitSource(fd, "Pasted text");
+  });
+  $("link-form").addEventListener("submit", (e) => {
+    e.preventDefault();
+    const url = $("link-url").value.trim();
+    if (!url) return;
+    const fd = new FormData(); fd.append("url", url);
+    submitSource(fd, url);
+  });
 
   $("reading-back").addEventListener("click", () => show("screen-upload"));
 
@@ -132,17 +169,19 @@
   function renderMain() {
     const d = state.doc;
     const type = state.analysis.document_type;
-    $("doc-title").innerHTML = `${esc(TYPE_NAMES[type] || "Document")}<span class="mode ${state.mode}">${state.mode === "ai" ? "AI explanations" : "Basic mode"}</span>`;
-    $("doc-sub").textContent = `${d.filename}, ${d.page_count} page${d.page_count === 1 ? "" : "s"}`;
+    $("doc-title").innerHTML = `${esc(L(TYPE_NAMES[type] || "Document"))}<span class="mode ${state.mode}">${L(state.mode === "ai" ? "AI explanations" : "Basic mode")}</span>`;
+    $("doc-sub").textContent = `${d.filename}, ${d.page_count} ${L(d.page_count === 1 ? "page" : "pages")}`;
+    $("log").dataset.empty = L("Your questions and SaySure's answers appear here.");
     $("main-notice").hidden = !state.notice;
-    $("main-notice").textContent = state.notice || "";
+    $("main-notice").textContent = L(state.notice || "");
     $("doc-warnings").innerHTML = d.warnings.map((w) => `<li>${esc(w)}</li>`).join("");
-    const parts = d.clauses.filter((c) => c.clause_id !== "preamble");
+    const parts = d.clauses.filter((c) => !["preamble", "signatures"].includes(c.clause_id));
     const unit = parts.length && parts[0].label === "Section" ? "sections" : "clauses";
     $("read-summary").textContent = `What we read: ${d.page_count} page${d.page_count === 1 ? "" : "s"}, ${parts.length} ${unit}. Check the text`;
     $("read-outline").innerHTML = d.clauses.map((c) =>
       `<li><b>${esc(nameOf(c))}</b> ${esc(c.title || "")} <span class="outline-text">${esc((c.text || "").slice(0, 160))}${c.text.length > 160 ? "…" : ""}</span> <span class="sub">(p. ${c.page_start})</span></li>`
     ).join("");
+    renderRoles();
     $("tab-risks").hidden = !state.analysis.flags.length && type === "other";
     const tl = state.timeline;
     $("tab-obligations").hidden = type === "other" && !(tl && (tl.recurring.length || tl.dated.length || tl.triggers.length));
@@ -153,6 +192,55 @@
     selectTab("briefing");
     $("log").innerHTML = "";
   }
+
+  // ---------- G6: personalised risk ----------
+  function renderRoles() {
+    const roles = state.roles || [];
+    $("role-picker").hidden = !roles.length;
+    $("role-chips").innerHTML = roles.map((r) =>
+      `<button type="button" class="role-chip" data-role="${esc(r.id)}" aria-pressed="${state.role === r.id}">${esc(L(r.label))}</button>`).join("");
+  }
+
+  function applyAnalysis(r) {
+    const resumeAt = state.brief.active ? state.brief.index : null;
+    if (resumeAt !== null) window.Voice?.stop();
+    Object.assign(state, { analysis: r.analysis, briefing: r.briefing, timeline: r.timeline || state.timeline, role: r.role });
+    renderRoles();
+    renderTranscript();
+    renderRisks();
+    renderObligations();
+    return resumeAt;
+  }
+
+  // Switching language re-makes the briefing in that language and carries on from the same point.
+  window.Lang?.onChange(async (code) => {
+    if (!state.sid || !state.briefing) return;
+    try {
+      const r = await api(`/api/sessions/${state.sid}/language`, {
+        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ language: code }),
+      });
+      const resumeAt = applyAnalysis(r);
+      renderMain();
+      window.Lang.apply();
+      if (resumeAt !== null) startBriefing(Math.min(resumeAt, (state.briefing.segments || []).length - 1));
+    } catch (e) { setStatus($("mic-status"), e.message, true); }
+  });
+
+  async function chooseRole(id) {
+    const role = state.role === id ? null : id;  // tap again to clear
+    try {
+      const r = await api(`/api/sessions/${state.sid}/role`, {
+        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ role }),
+      });
+      applyAnalysis(r);
+      const label = (state.roles.find((x) => x.id === role) || {}).label;
+      speak(role ? `Got it. I've adjusted the risks for you as the ${label.toLowerCase()}.` : "Okay, showing general risks.");
+    } catch (e) { speak(e.message); }
+  }
+  $("role-chips").addEventListener("click", (e) => {
+    const b = e.target.closest("[data-role]");
+    if (b) chooseRole(b.dataset.role);
+  });
 
   // ---------- the spoken briefing (player + transcript) ----------
   const segs = () => state.briefing?.segments || [];
@@ -170,7 +258,7 @@
         heading = s.heading;
         html += `<div class="brief-section"><h3>${esc(heading)}</h3>`;
       }
-      const sev = s.severity ? `<span class="sev ${s.severity}">${SEV_WORD[s.severity]}</span> ` : "";
+      const sev = s.severity ? `<span class="sev ${s.severity}">${L(SEV_WORD[s.severity])}</span> ` : "";
       html += `<p class="seg" data-seg="${i}"><button type="button" class="seg-play" data-seg-play="${i}" aria-label="Play from here"></button>${sev}${esc(s.text)}${s.clause ? citeChip(s.clause, s.page) : ""}</p>`;
     });
     html += `</div>`;
@@ -190,7 +278,7 @@
     $("player-section").textContent = s.heading;
     $("player-count").textContent = `${i + 1} of ${list.length}`;
     $("player-text").textContent = s.text;
-    $("player-cite").innerHTML = (s.severity ? `<span class="sev ${s.severity}">${SEV_WORD[s.severity]}</span>` : "") + (s.clause ? citeChip(s.clause, s.page) : "");
+    $("player-cite").innerHTML = (s.severity ? `<span class="sev ${s.severity}">${L(SEV_WORD[s.severity])}</span>` : "") + (s.clause ? citeChip(s.clause, s.page) : "");
     document.querySelectorAll("[data-bar]").forEach((el) => {
       const k = +el.dataset.bar;
       el.className = k < i ? "done" : k === i ? "now" : "";
@@ -249,6 +337,72 @@
     window.Voice?.setSlow(state.slow);
   });
 
+  // ---------- G11: comprehension check ----------
+  const quiz = { active: false, questions: [], i: 0, answered: false };
+
+  function showQuiz(on) {
+    $("quiz").hidden = !on;
+    $("player").hidden = on;
+    quiz.active = on;
+  }
+
+  async function startQuiz() {
+    window.Voice?.stop();
+    try {
+      const r = await api(`/api/sessions/${state.sid}/quiz`, { method: "POST" });
+      Object.assign(quiz, { questions: r.questions, i: 0 });
+      showQuiz(true);
+      showQuestion(r.intro);
+      $("quiz").scrollIntoView({ block: "nearest" });
+    } catch (e) { speak(e.message); }
+  }
+
+  function showQuestion(intro) {
+    const q = quiz.questions[quiz.i];
+    quiz.answered = false;
+    $("quiz-count").textContent = `${quiz.i + 1} of ${quiz.questions.length}`;
+    $("quiz-prompt").textContent = q.prompt;
+    $("quiz-text").textContent = q.text;
+    $("quiz-feedback").textContent = "";
+    $("quiz-next").hidden = true;
+    $("quiz-options").innerHTML = q.options.map((o, k) =>
+      `<button type="button" class="quiz-opt" data-opt="${k}"><b>${"ABC"[k]}</b> ${esc(o)}</button>`).join("");
+    window.Voice?.speakQueue([intro, q.say].filter(Boolean).map((say) => ({ say })), { slow: state.slow });
+  }
+
+  async function answerQuiz(payload) {
+    if (!quiz.active || quiz.answered) return;
+    const q = quiz.questions[quiz.i];
+    try {
+      const r = await api(`/api/sessions/${state.sid}/quiz/answer`, {
+        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ qid: q.id, ...payload }),
+      });
+      if (!r.understood) { speak(r.say); $("quiz-feedback").textContent = r.say; return; }
+      quiz.answered = true;
+      document.querySelectorAll(".quiz-opt").forEach((b) => {
+        const k = +b.dataset.opt;
+        b.disabled = true;
+        if (k === r.answer) b.classList.add("right");
+        if (k === r.choice && !r.correct) b.classList.add("wrong");
+      });
+      $("quiz-feedback").textContent = r.say;
+      const last = quiz.i >= quiz.questions.length - 1;
+      $("quiz-next").hidden = last;
+      window.Voice?.speakQueue([{ say: r.say }], {
+        slow: state.slow,
+        hooks: { onDone: () => { if (!last && quiz.active && quiz.answered) { quiz.i++; showQuestion(); } } },
+      });
+    } catch (e) { speak(e.message); }
+  }
+
+  $("quiz-options").addEventListener("click", (e) => {
+    const b = e.target.closest("[data-opt]");
+    if (b) answerQuiz({ choice: +b.dataset.opt });
+  });
+  $("quiz-next").addEventListener("click", () => { window.Voice?.stop(); quiz.i++; showQuestion(); });
+  $("quiz-close").addEventListener("click", () => { window.Voice?.stop(); showQuiz(false); });
+  $("p-quiz").addEventListener("click", startQuiz);
+
   // ---------- risks / obligations / clauses ----------
   function renderRisks() {
     const rank = { red: 0, amber: 1, green: 2 };
@@ -261,9 +415,10 @@
     p.innerHTML = `<ul class="risk-list">${flags.map((f) => `
       <li class="risk" data-sev="${f.severity}">
         <div>
-          <div class="risk-head"><span class="sev ${f.severity}">${SEV_WORD[f.severity]}</span>${citeChip(f.clause, f.page)}${f.clause_title ? `<span class="sub">${esc(f.clause_title)}</span>` : ""}</div>
+          <div class="risk-head"><span class="sev ${f.severity}">${L(SEV_WORD[f.severity])}</span>${citeChip(f.clause, f.page)}${f.clause_title ? `<span class="sub">${esc(f.clause_title)}</span>` : ""}${f.personal ? `<span class="for-you">For you</span>` : ""}</div>
           <p>${esc(f.reason)}</p>
-          ${f.escalate ? `<p class="lawyer">This could seriously affect you. Consider talking to a lawyer or trusted advisor before agreeing.</p>` : ""}
+          ${f.escalate ? `<p class="lawyer">This could seriously affect you. Consider talking to a lawyer or trusted advisor before agreeing. <button type="button" class="text-btn help-link">Free legal help</button></p>` : ""}
+          ${f.ask?.length && f.severity !== "green" ? `<details class="ask-q"><summary>Questions you could ask the other party</summary><ul>${f.ask.map((q) => `<li>${esc(q)}</li>`).join("")}</ul></details>` : ""}
         </div>
       </li>`).join("")}</ul>
       <p class="source-note">${state.analysis.ai_used ? "Flags combine SaySure's clause checks with AI reading, and each one points to its clause." : "These flags come from SaySure's clause checks, and each one points to its clause."}</p>`;
@@ -271,6 +426,26 @@
 
   function renderObligations() {
     window.Timeline.render($("panel-obligations"), state, { esc, citeChip });
+    const tl = state.timeline;
+    if (tl && (tl.recurring.length || tl.dated.length)) {
+      $("panel-obligations").insertAdjacentHTML("afterbegin",
+        `<div class="cal-row"><button type="button" id="add-calendar" class="primary small">Add reminders to my calendar</button><span id="cal-status" class="sub" role="status"></span></div>`);
+    }
+  }
+
+  // G5: reminders as a calendar file (works with Google Calendar, Outlook, Apple Calendar)
+  async function addToCalendar() {
+    try {
+      const res = await fetch(`/api/sessions/${state.sid}/calendar.ics`);
+      if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || "Couldn't make the calendar file.");
+      const added = res.headers.get("X-SaySure-Added");
+      const url = URL.createObjectURL(await res.blob());
+      const a = Object.assign(document.createElement("a"), { href: url, download: "saysure-reminders.ics" });
+      document.body.appendChild(a); a.click(); a.remove();
+      const msg = `Downloaded ${added} reminder${added === "1" ? "" : "s"}. Open the file to add ${added === "1" ? "it" : "them"} to your calendar, with an alert the day before.`;
+      $("cal-status").textContent = msg;
+      speak(msg);
+    } catch (e) { $("cal-status").textContent = e.message; speak(e.message); }
   }
 
   function renderClauses() {
@@ -284,7 +459,7 @@
   }
 
   // ---------- tabs ----------
-  const TABS = ["briefing", "risks", "obligations", "clauses"];
+  const TABS = ["briefing", "risks", "obligations", "clauses", "changes"];
   function selectTab(name) {
     for (const t of TABS) {
       $(`tab-${t}`).setAttribute("aria-selected", String(t === name));
@@ -337,6 +512,8 @@
     if (cite) { openClause(cite.dataset.clause); return; }
     const read = e.target.closest("[data-read]");
     if (read) { goToClause(read.dataset.read, { read: true }); return; }
+    if (e.target.closest(".help-link")) { $("help-dialog").showModal(); return; }
+    if (e.target.closest("#add-calendar")) { addToCalendar(); return; }
     const segPlay = e.target.closest("[data-seg-play]");
     if (segPlay) { startBriefing(+segPlay.dataset.segPlay); }
   });
@@ -366,7 +543,7 @@
     } else {
       el.innerHTML = r.sentences.map((s, i) => `<p class="ans-seg" data-ans="${i}">${esc(s.text)}${citeChip(s.clause, s.page)}</p>`).join("") +
         numbersHTML(r.display_numbers) +
-        (r.escalate ? `<p class="lawyer">This is important. Consider speaking to a lawyer or trusted advisor before agreeing.</p>` : "") +
+        (r.escalate ? `<p class="lawyer">${esc(L("This is important. Consider speaking to a lawyer or trusted advisor before agreeing."))} <button type="button" class="text-btn help-link">${esc(L("Free legal help"))}</button></p>` : "") +
         (r.follow_up ? `<p class="note">${esc(r.follow_up)}</p>` : "");
     }
     for (const n of r.notices || []) {
@@ -403,10 +580,14 @@
     text = (text || "").trim();
     if (!text || !state.sid) return;
     window.Voice?.stop();
+    if (quiz.active) {  // while the quick check is open, speech answers it
+      if (/^(stop|end|exit|close)( the)?( quiz| check)?$/i.test(text)) { showQuiz(false); return; }
+      if (!quiz.answered) { answerQuiz({ text }); return; }
+    }
     const el = addQuestion(text);
     try {
       const r = await api(`/api/sessions/${state.sid}/ask`, {
-        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text }),
+        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text, language: lang() }),
       });
       if (r.kind === "clarify") {
         el.classList.remove("thinking");
@@ -416,10 +597,17 @@
         speak(r.spoken);
         return;
       }
+      if (r.kind === "role") {
+        el.previousElementSibling.remove(); el.remove();
+        applyAnalysis(r);
+        logNote(r.question, r.spoken);
+        speak(r.spoken);
+        return;
+      }
       if (r.kind !== "answer") {
         // Navigation / control commands ("skip to payment terms", "go back", "stop")
         el.previousElementSibling.remove(); el.remove();
-        window.Voice?.runResult(r, { goToClause, log: logNote });
+        window.Voice?.runResult(r, { goToClause, log: logNote, startQuiz });
         return;
       }
       renderAnswer(el, r);
@@ -451,13 +639,134 @@
   async function endSession() {
     window.Voice?.stop();
     if (state.sid) { try { await api(`/api/sessions/${state.sid}`, { method: "DELETE" }); } catch { /* already gone */ } }
+    showQuiz(false);
     Object.assign(state, { sid: null, doc: null, analysis: null, briefing: null, timeline: null, mode: null, notice: null,
                            current: null, aiDown: false, brief: { index: 0, active: false, done: false } });
     $("log").innerHTML = "";
-    setStatus($("upload-status"), "Session ended. Your document has been deleted.");
+    setStatus($("upload-status"), "Session ended. Your document has been deleted from this session.");
+    $("tab-changes").hidden = true;
+    renderSaved();
     show("screen-upload");
   }
   $("end-session").addEventListener("click", endSession);
+
+  // ---------- V2: compare two versions ----------
+  $("open-compare").addEventListener("click", () => {
+    setStatus($("compare-status"), "");
+    $("compare-sample").hidden = state.doc?.filename !== "rental_agreement.pdf";
+    $("compare-dialog").showModal();
+  });
+  async function runCompare(file) {
+    if (!file) return;
+    setStatus($("compare-status"), "Comparing…");
+    const fd = new FormData(); fd.append("file", file);
+    try {
+      const r = await api(`/api/sessions/${state.sid}/compare`, { method: "POST", body: fd });
+      $("compare-dialog").close();
+      renderChanges(r);
+      $("tab-changes").hidden = false;
+      selectTab("changes");
+      window.Voice?.speakQueue(r.say.map((say) => ({ say })), { slow: state.slow });
+    } catch (e) { setStatus($("compare-status"), e.message, true); }
+    finally { $("compare-file").value = ""; }
+  }
+  $("compare-file").addEventListener("change", (e) => runCompare(e.target.files[0]));
+  $("compare-sample").addEventListener("click", async () => {
+    const res = await fetch("/static/samples/rental_agreement_v2.pdf");
+    runCompare(new File([await res.blob()], "rental_agreement_v2.pdf", { type: "application/pdf" }));
+  });
+  function renderChanges(r) {
+    const KIND = { changed: "Changed", added: "New", removed: "Removed" };
+    $("panel-changes").innerHTML = `<p class="sub">Comparing ${esc(r.old_name)} with ${esc(r.new_name)}.</p>` + (r.changes.length ? `<ul class="change-list">${r.changes.map((c) => `
+      <li class="change" data-kind="${c.kind}">
+        <div class="risk-head"><span class="kind">${KIND[c.kind]}</span><b>${esc(c.label)} ${esc(c.clause)}</b>${c.title ? `<span class="sub">${esc(c.title)}</span>` : ""}${c.new_risk ? `<span class="sev ${c.new_risk}">${L(SEV_WORD[c.new_risk])}</span>` : ""}</div>
+        ${c.values.length ? `<p class="values">${c.values.map(([a, b]) => `<s>${esc(a)}</s> → <b>${esc(b)}</b>`).join("; ")}</p>` : ""}
+        ${c.kind !== "added" && c.old_text ? `<p class="old"><span class="sub">Before:</span> ${esc(c.old_text)}</p>` : ""}
+        ${c.new_text ? `<p><span class="sub">${c.kind === "added" ? "New text" : "Now"}:</span> ${esc(c.new_text)}</p>` : ""}
+      </li>`).join("")}</ul>` : `<p class="empty">No changes found.</p>`);
+  }
+
+  // ---------- V2: share a summary (consent first) ----------
+  function shareText() {
+    const a = state.analysis, b = state.briefing;
+    const lines = [`SaySure summary: ${TYPE_NAMES[a.document_type] || "Document"} (${state.doc.page_count} pages)`];
+    if (b?.display_numbers?.length) lines.push(`Key amounts and dates: ${b.display_numbers.slice(0, 6).join(", ")}`);
+    const top = a.top_risks.slice(0, 3);
+    if (top.length) {
+      lines.push("Things to watch:");
+      for (const f of top) lines.push(`- ${SEV_WORD[f.severity]}, ${labelOf(f.clause)} ${f.clause}: ${f.reason}`);
+    }
+    lines.push("SaySure explains documents; it is not legal advice.");
+    return lines.join("\n");
+  }
+  $("open-share").addEventListener("click", () => {
+    const text = shareText();
+    $("share-preview").textContent = text;
+    $("share-consent").checked = false;
+    $("share-whatsapp").classList.add("disabled"); $("share-whatsapp").setAttribute("aria-disabled", "true");
+    $("share-whatsapp").removeAttribute("href");
+    $("share-copy").disabled = true;
+    $("share-dialog").showModal();
+  });
+  $("share-consent").addEventListener("change", (e) => {
+    const ok = e.target.checked;
+    $("share-whatsapp").classList.toggle("disabled", !ok);
+    $("share-whatsapp").setAttribute("aria-disabled", String(!ok));
+    if (ok) $("share-whatsapp").href = `https://wa.me/?text=${encodeURIComponent($("share-preview").textContent)}`;
+    else $("share-whatsapp").removeAttribute("href");
+    $("share-copy").disabled = !ok;
+  });
+  $("share-copy").addEventListener("click", async () => {
+    try { await navigator.clipboard.writeText($("share-preview").textContent); $("share-copy").textContent = "Copied"; } catch { /* ignore */ }
+  });
+
+  // ---------- Memory: optional encrypted save ----------
+  const SAVED_KEY = "saysure.saved";
+  const readSaved = () => { try { return JSON.parse(localStorage.getItem(SAVED_KEY) || "[]").filter((x) => x.expires * 1000 > Date.now()); } catch { return []; } };
+  const writeSaved = (list) => { try { localStorage.setItem(SAVED_KEY, JSON.stringify(list)); } catch { /* storage blocked */ } };
+  function renderSaved() {
+    const list = readSaved();
+    $("saved-list").hidden = !list.length;
+    $("saved-items").innerHTML = list.map((x) => `
+      <li><span><b>${esc(x.name)}</b> <span class="sub">${esc(TYPE_NAMES[x.document_type] || "Document")}, kept until ${new Date(x.expires * 1000).toLocaleDateString()}</span></span>
+      <span class="saved-actions"><button type="button" class="primary small" data-open-saved="${esc(x.saved_id)}">Open</button>
+      <button type="button" class="text-btn" data-delete-saved="${esc(x.saved_id)}">Delete</button></span></li>`).join("");
+  }
+  $("open-save").addEventListener("click", () => { setStatus($("save-status"), ""); $("save-dialog").showModal(); });
+  $("save-confirm").addEventListener("click", async () => {
+    try {
+      const r = await api(`/api/sessions/${state.sid}/save`, { method: "POST" });
+      writeSaved([...readSaved().filter((x) => x.saved_id !== r.saved_id), r]);
+      setStatus($("save-status"), `Saved, encrypted, for ${r.days} days. Find it on the start screen.`);
+    } catch (e) { setStatus($("save-status"), e.message, true); }
+  });
+  $("saved-items").addEventListener("click", async (e) => {
+    const open = e.target.closest("[data-open-saved]"), del = e.target.closest("[data-delete-saved]");
+    const id = (open || del)?.dataset.openSaved || (open || del)?.dataset.deleteSaved;
+    if (!id) return;
+    const item = readSaved().find((x) => x.saved_id === id);
+    if (!item) return;
+    if (del) {
+      try { await api(`/api/saved/${id}/delete`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ key: item.key }) }); } catch { /* already gone */ }
+      writeSaved(readSaved().filter((x) => x.saved_id !== id));
+      renderSaved();
+      return;
+    }
+    window.Voice?.unlock();
+    try {
+      const r = await api(`/api/saved/${id}/open`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ key: item.key }) });
+      const d = r.document, an = r.analysis;
+      Object.assign(state, { sid: d.session_id, doc: d, aiConfigured: d.ai_configured, aiDown: false,
+        analysis: an.analysis, briefing: an.briefing, timeline: an.timeline, mode: an.mode, notice: an.notice,
+        roles: an.roles || [], role: an.role });
+      renderMain(); show("screen-main"); startBriefing(0);
+    } catch (e) {
+      setStatus($("upload-status"), e.message, true);
+      writeSaved(readSaved().filter((x) => x.saved_id !== id)); renderSaved();
+    }
+  });
+  renderSaved();
+  $("open-help").addEventListener("click", () => $("help-dialog").showModal());
 
   // expose for voice.js and tests
   window.SaySure = { ask, state, goToClause, selectTab, startBriefing };

@@ -7,3 +7,7 @@ pdfplumber>=0.11
 pypdfium2>=4.30
 pytesseract>=0.3.10
 Pillow>=10.0
+cryptography>=42      # optional encrypted saving
+beautifulsoup4>=4.12  # reading terms from a link
+lxml>=5.0
+numpy>=1.26           # photo auto-crop and deskew

@@ -12,6 +12,11 @@ from app.models.schemas import Clause, IngestedDocument
 _STOP = set("""a an the and or of to in on for by with at from as is are be been was were will shall may can
 this that these those it its i me my you your we our they their he she his her if what when how do does did
 any all not no than then there here which who whom about into after before under over per""".split())
+# Romanised Hindi / Tamil question and filler words (code-mixed questions)
+_STOP |= set("""kya kitna kitni kitne kab kaise kahan kaun hai hain ho hoga hogi kar karna karo ke ki ka ko se me mein
+par pe baad pehle mera meri mere mujhe main hum aur ya toh bhi nahi wala wali milega milegi
+evlo evvalavu enna eppo eppadi enga yaar irukku iruku aagum agum la le ku kku oda en enakku naan na
+nu thaan dhaan illa venum""".split())
 
 # Plain-language words people say -> words agreements use
 _SYNONYMS = {
@@ -48,7 +53,8 @@ def _stem(w: str) -> str:
 
 
 def tokens(text: str, expand: bool = False) -> list[str]:
-    words = [w for w in re.findall(r"[a-z]+|\d+", text.lower()) if w not in _STOP]
+    from app.voice.normalize import translate_terms  # Tamil/Hindi everyday words -> agreement words
+    words = [w for w in re.findall(r"[a-z]+|\d+", translate_terms(text).lower()) if w not in _STOP]
     if expand:
         extra = [s for w in words for s in _SYNONYMS.get(w, [])]
         words += extra

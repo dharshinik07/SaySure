@@ -33,8 +33,8 @@ class FakeUtterance { constructor(t) { this.text = t; this.rate = 1; this.lang =
 window.SpeechSynthesisUtterance = FakeUtterance;
 const synth = {
   _t: null,
-  getVoices() { return [{ lang: 'en-IN', name: 'Test voice' }]; },
-  speak(u) { window.__spoken.push({ text: u.text, rate: u.rate }); this._t = setTimeout(() => u.onend && u.onend({}), 250); },
+  getVoices() { return [{ lang: 'en-IN', name: 'Test voice' }, { lang: 'ta-IN', name: 'Test Tamil' }, { lang: 'hi-IN', name: 'Test Hindi' }]; },
+  speak(u) { window.__spoken.push({ text: u.text, rate: u.rate, lang: u.lang }); this._t = setTimeout(() => u.onend && u.onend({}), 250); },
   cancel() { clearTimeout(this._t); },
   pause() {}, resume() {}, addEventListener() {},
 };
@@ -191,6 +191,79 @@ def main() -> int:
                   lambda: (expect(page.locator("#reading-status")).to_contain_text("Upload a PDF or a photo"),
                            expect(page.get_by_role("button", name="Choose a different file")).to_be_visible()))
             page.get_by_role("button", name="Choose a different file").click()
+
+            # ================= D. Blueprint features (no API key) =================
+            page.goto("http://127.0.0.1:8765")
+            page.evaluate("window.__spoken = []")
+            page.get_by_role("button", name="PG rental agreement").click()
+            expect(page.locator("#player")).to_be_visible(timeout=15000)
+            page.click("#p-play")  # pause the briefing
+            page.locator(".role-chip", has_text="Tenant").click()
+            page.get_by_role("tab", name="Risks").click()
+            check("D1 choosing 'Tenant' marks risks that hit you", lambda: expect(page.locator(".for-you").first).to_be_visible())
+            check("D2 each risk lists questions to ask", lambda: expect(page.locator("#panel-risks")).to_contain_text("Questions you could ask"))
+            page.get_by_role("tab", name="What you owe").click()
+            with page.expect_download() as dl:
+                page.click("#add-calendar")
+            ics = Path(dl.value.path()).read_text()
+            check("D3 calendar file has the monthly rent reminder with an alert",
+                  lambda: (("RRULE:FREQ=MONTHLY" in ics and "TRIGGER:-P1D" in ics) or (_ for _ in ()).throw(AssertionError(ics[:300]))))
+            page.click("#p-quiz")
+            check("D4 quick check asks a question about the document", lambda: expect(page.locator(".quiz-opt")).to_have_count(3))
+            page.locator(".quiz-opt").first.click()
+            check("D5 answering gives right/wrong feedback with the clause", lambda: expect(page.locator("#quiz-feedback")).not_to_be_empty())
+            page.click("#quiz-close")
+            page.click("#open-help")
+            check("D6 free legal help numbers", lambda: (expect(page.locator("#help-dialog")).to_contain_text("15100"),
+                                                         expect(page.locator("#help-dialog")).to_contain_text("14454")))
+            page.locator("#help-dialog").get_by_role("button", name="Close").click()
+            page.click("#open-compare")
+            page.click("#compare-sample")
+            check("D7 compare versions: changed clauses listed", lambda: expect(page.locator("#panel-changes")).to_contain_text("Changed", timeout=10000))
+            page.click("#open-share")
+            check("D8 share needs consent first", lambda: expect(page.locator("#share-whatsapp")).to_have_attribute("aria-disabled", "true"))
+            page.check("#share-consent")
+            check("D9 share preview has no ID numbers and links to WhatsApp",
+                  lambda: (expect(page.locator("#share-whatsapp")).to_have_attribute("href", re.compile("wa.me")),
+                           expect(page.locator("#share-preview")).not_to_contain_text("ABCDE")))
+            page.locator("#share-dialog").get_by_role("button", name="Close").click()
+            page.click("#open-save")
+            page.click("#save-confirm")
+            check("D10 encrypted save confirmed", lambda: expect(page.locator("#save-status")).to_contain_text("7 days", timeout=5000))
+            page.keyboard.press("Escape")
+            page.get_by_role("button", name="End session").click()
+            check("D11 saved document listed after ending the session", lambda: expect(page.locator("#saved-list")).to_contain_text("rental_agreement.pdf"))
+            page.locator("#saved-list button", has_text="Open").first.click()
+            check("D12 saved document reopens", lambda: expect(page.locator("#player")).to_be_visible(timeout=10000))
+            page.get_by_role("button", name="End session").click()
+
+            page.click("#show-paste")
+            page.fill("#paste-text", "1. Rent. The Tenant shall pay rent of Rs. 9,000 every month.\n2. Notice. Either party may end this with one month notice.")
+            page.get_by_role("button", name="Explain this text").click()
+            check("D13 pasted text is explained", lambda: expect(page.locator("#player")).to_be_visible(timeout=10000))
+            page.get_by_role("button", name="End session").click()
+
+            # Tamil: the interface, the briefing and the voices switch together
+            page.select_option("#language", "ta")
+            page.evaluate("window.__spoken = []")
+            check("D14 interface switches to Tamil", lambda: expect(page.locator("#upload-title")).to_have_text("உங்கள் ஒப்பந்தத்துடன் பேசுங்கள்."))
+            page.locator(".sample").first.click()
+            page.wait_for_function("window.__spoken.length >= 1", timeout=15000)
+            check("D15 briefing is spoken in Tamil with a Tamil voice",
+                  lambda: page.evaluate("window.__spoken[0]").get("lang") == "ta-IN" and "ஒப்பந்தம்" in page.evaluate("window.__spoken[0].text")
+                  or (_ for _ in ()).throw(AssertionError(page.evaluate("window.__spoken[0]"))))
+            check("D16 tabs are in Tamil", lambda: expect(page.locator("#tab-risks")).to_have_text("அபாயங்கள்"))
+            page.wait_for_function("window.__spoken.some(s => s.lang === 'en-IN' && s.text.startsWith('The Tenant'))", timeout=20000)
+            check("D17 English quotes from the document use an English voice", lambda: None)
+            page.click("#p-play")
+            ask(page, "vaadagai evlo?")
+            check("D18 Tanglish question answered from Clause 3.1", lambda: expect(page.locator(".a").last).to_contain_text("3.1", timeout=8000))
+            page.select_option("#language", "hi")
+            check("D19 switching to Hindi mid-session re-makes the briefing",
+                  lambda: expect(page.locator("#panel-briefing")).to_contain_text("यह एक किराया अनुबंध लगता है।", timeout=8000))
+            page.screenshot(path=shots / "10-hindi.png", full_page=True)
+            page.select_option("#language", "en")
+            page.get_by_role("button", name="End session").click()
 
             # ================= B. AI mode (scripted test provider) =================
             page.goto("http://127.0.0.1:8766")

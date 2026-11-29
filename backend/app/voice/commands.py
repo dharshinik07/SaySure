@@ -62,48 +62,56 @@ def find_topic_clause(phrase: str, doc: IngestedDocument) -> Optional[Clause]:
     return None
 
 
-def clause_reading(c: Clause, doc: IngestedDocument, limit: int = 1200) -> str:
+def clause_reading(c: Clause, doc: IngestedDocument, limit: int = 1200, lang: str = "en") -> str:
     """What to say when reading a clause aloud. Heading-only clauses read their sub-clauses."""
-    name = c.name + (f", {c.title}" if c.title and c.clause_id != "preamble" else "")
+    from app import i18n
+    from app.privacy.speech import speakable
+    name = i18n.ref(c, lang) + (f", {c.title}" if c.title and c.clause_id not in ("preamble", "signatures") else "")
     body = c.text
     if not body:
         kids = [k for k in doc.clauses if k.parent_id == c.clause_id]
-        body = " ".join(f"{k.name}: {k.text}" for k in kids)
-    return f"{name}. {body}"[:limit]
+        body = " ".join(f"{i18n.ref(k, lang)}: {k.text}" for k in kids)
+    return speakable(f"{name}. {body}")[:limit]
 
 
-def parse_command(text: str, doc: IngestedDocument, current: Optional[str], history: list[str]) -> Optional[dict]:
-    t = _norm(text)
+def parse_command(text: str, doc: IngestedDocument, current: Optional[str], history: list[str],
+                  lang: str = "en") -> Optional[dict]:
+    from app import i18n
+    from app.voice.normalize import canonical_command
+    t = _norm(canonical_command(text))
     slow = bool(_SLOW.search(t))
 
     if t in {"stop", "stop talking", "be quiet", "quiet", "pause", "shh"}:
         return {"kind": "control", "action": "stop"}
+    if re.search(r"\b(quiz me|test me|check my understanding|ask me (some )?questions|comprehension check)\b", t):
+        return {"kind": "control", "action": "quiz"}
     if t in {"repeat", "repeat that", "say that again", "again", "pardon", "what did you say"}:
         return {"kind": "control", "action": "repeat"}
     if t in {"slower", "slowly", "read slowly", "say it slowly", "slow down", "read that slowly", "more slowly"}:
         if current:
             c = doc.clause(current)
-            return _nav(c, doc, read=True, slow=True, history=history, current=current, push=False)
+            return _nav(c, doc, read=True, slow=True, history=history, current=current, push=False, lang=lang)
         return {"kind": "control", "action": "repeat", "slow": True}
     if t in {"go back", "back", "previous", "previous clause", "go back please"}:
         if not history:
-            return {"kind": "message", "spoken": "There is nowhere to go back to yet."}
+            return {"kind": "message", "spoken": i18n.t("nowhere_back", lang)}
         prev = history.pop()
-        return _nav(doc.clause(prev), doc, read=True, slow=False, history=history, current=current, push=False)
+        return _nav(doc.clause(prev), doc, read=True, slow=False, history=history, current=current, push=False, lang=lang)
     if t in {"next", "next clause", "go on", "continue", "next one"}:
         ids = [c.clause_id for c in doc.clauses]
         i = ids.index(current) + 1 if current in ids else 0
         if i >= len(ids):
-            return {"kind": "message", "spoken": "That was the last clause."}
-        return _nav(doc.clauses[i], doc, read=True, slow=slow, history=history, current=current)
+            return {"kind": "message", "spoken": i18n.t("last_clause", lang)}
+        return _nav(doc.clauses[i], doc, read=True, slow=slow, history=history, current=current, lang=lang)
 
     m = _BARE_CLAUSE.match(t) or (_CLAUSE.search(t) if re.match(r"^(read|go to|open|show|skip to|jump to)\b", t) else None)
     if m:
         c = doc.clause(m.group(1))
         if c is None:
-            word = doc.clauses[-1].label.lower() if doc.clauses else "clause"
-            return {"kind": "message", "spoken": f"This document does not have a {word} {m.group(1)}."}
-        return _nav(c, doc, read=True, slow=slow, history=history, current=current)
+            lbl = next((x.label for x in doc.clauses if x.clause_id not in ("preamble", "signatures")), "Clause")
+            word = lbl.lower() if i18n.norm(lang) == "en" else i18n.label(lbl, lang)
+            return {"kind": "message", "spoken": i18n.t("no_such_clause", lang, word=word, id=m.group(1))}
+        return _nav(c, doc, read=True, slow=slow, history=history, current=current, lang=lang)
 
     for pat in (_NAV, _WHAT_ABOUT):
         m = pat.match(t)
@@ -114,16 +122,16 @@ def parse_command(text: str, doc: IngestedDocument, current: Optional[str], hist
                 return None
             c = find_topic_clause(phrase, doc)
             if c is not None:
-                return _nav(c, doc, read=True, slow=slow, history=history, current=current)
+                return _nav(c, doc, read=True, slow=slow, history=history, current=current, lang=lang)
             if pat is _NAV:
-                return {"kind": "message", "spoken": f"I couldn't find a part about {phrase} in this agreement."}
+                return {"kind": "message", "spoken": i18n.t("cant_find_part", lang, phrase=phrase)}
             return None  # "what about X?" with no matching clause -> normal Q&A
     return None
 
 
 def _nav(c: Clause, doc: IngestedDocument, read: bool, slow: bool, history: list[str],
-         current: Optional[str], push: bool = True) -> dict:
+         current: Optional[str], push: bool = True, lang: str = "en") -> dict:
     if push and current and current != c.clause_id:
         history.append(current)
     return {"kind": "navigate", "clause_id": c.clause_id, "page": c.page_start, "read": read, "slow": slow,
-            "spoken": clause_reading(c, doc), "citation": c.citation}
+            "spoken": clause_reading(c, doc, lang=lang), "citation": c.citation}

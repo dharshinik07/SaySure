@@ -19,7 +19,16 @@
       <svg viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="16" r="14" fill="none" stroke="currentColor" stroke-width="2" stroke-dasharray="3 2.2"/><rect x="12.5" y="8" width="7" height="11" rx="3.5" fill="currentColor"/><path d="M10 16a6 6 0 0 0 12 0M16 22v3" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
       SaySure
     </a>
-    <button id="end-session" class="text-btn" hidden>End session</button>
+    <span class="bar-actions">
+      <label for="language" class="visually-hidden">Language</label>
+      <select id="language" class="lang-select" data-no-i18n>
+        <option value="en">English</option>
+        <option value="ta">தமிழ்</option>
+        <option value="hi">हिन्दी</option>
+      </select>
+      <button id="open-help" class="text-btn">Get help</button>
+      <button id="end-session" class="text-btn" hidden>End session</button>
+    </span>
   </header>
   <p class="disclaimer">SaySure explains what an agreement says. It is not legal advice.</p>
 
@@ -33,6 +42,21 @@
         <span class="drop-main">Choose a PDF</span>
         <span class="drop-sub">or drop it here. Photos of paper agreements work too.</span>
       </label>
+      <div class="alt-inputs">
+        <label class="alt-btn"><input id="camera" type="file" accept="image/*" capture="environment">Take a photo</label>
+        <button type="button" class="alt-btn" id="show-paste" aria-expanded="false">Paste text</button>
+        <button type="button" class="alt-btn" id="show-link" aria-expanded="false">Use a link</button>
+      </div>
+      <form id="paste-form" class="alt-form" hidden>
+        <label for="paste-text" class="visually-hidden">Paste the agreement or terms</label>
+        <textarea id="paste-text" rows="6" placeholder="Paste the agreement, policy or terms here"></textarea>
+        <button class="primary small">Explain this text</button>
+      </form>
+      <form id="link-form" class="alt-form" hidden>
+        <label for="link-url" class="visually-hidden">Link to terms or a policy</label>
+        <input id="link-url" type="url" inputmode="url" placeholder="https://example.com/terms">
+        <button class="primary small">Explain this page</button>
+      </form>
       <div class="samples">
         <p class="samples-label">No agreement handy? Try one of ours:</p>
         <div class="sample-row">
@@ -41,6 +65,10 @@
           <button class="sample" data-sample="business_loan.pdf"><b>Shop loan</b><span>With a personal guarantee</span></button>
         </div>
       </div>
+      <section id="saved-list" class="saved" hidden aria-labelledby="saved-title">
+        <h2 id="saved-title">Saved on this device</h2>
+        <ul id="saved-items" class="saved-items"></ul>
+      </section>
       <p class="fine">Your document is kept only for this session and deleted when you end it. Phone, PAN and Aadhaar numbers are hidden before any text is sent to the AI.</p>
       <p id="upload-status" class="status" role="status" aria-live="polite"></p>
     </section>
@@ -70,6 +98,15 @@
       <div class="doc-head">
         <h1 id="doc-title"></h1>
         <p id="doc-sub" class="sub"></p>
+        <div id="role-picker" class="role-picker" hidden role="group" aria-labelledby="role-label">
+          <span id="role-label">You are</span>
+          <span id="role-chips" class="role-chips"></span>
+        </div>
+        <div class="doc-actions">
+          <button type="button" class="alt-btn" id="open-compare">Compare with another version</button>
+          <button type="button" class="alt-btn" id="open-share">Share summary</button>
+          <button type="button" class="alt-btn" id="open-save">Save for later</button>
+        </div>
       </div>
       <p id="main-notice" class="notice" hidden></p>
       <ul id="doc-warnings" class="warnings"></ul>
@@ -95,6 +132,23 @@
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 5v14M5 5l10 7-10 7z" fill="currentColor" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg>
           </button>
           <button id="p-speed" class="p-speed" aria-pressed="false">Slower</button>
+          <button id="p-quiz" class="p-speed p-quiz">Quick check</button>
+        </div>
+      </section>
+
+      <!-- G11: comprehension check -->
+      <section id="quiz" class="player quiz" hidden aria-label="Quick check" aria-live="polite">
+        <div class="player-top">
+          <span class="player-section">Quick check</span>
+          <span id="quiz-count" class="player-count"></span>
+        </div>
+        <p id="quiz-prompt" class="quiz-prompt"></p>
+        <p id="quiz-text" class="player-text quiz-text"></p>
+        <div id="quiz-options" class="quiz-options"></div>
+        <p id="quiz-feedback" class="quiz-feedback"></p>
+        <div class="player-controls">
+          <button id="quiz-next" class="p-speed" hidden>Next question</button>
+          <button id="quiz-close" class="p-speed" style="margin-left:auto">Back to briefing</button>
         </div>
       </section>
 
@@ -108,18 +162,20 @@
         <button role="tab" id="tab-risks" aria-controls="panel-risks" aria-selected="false">Risks</button>
         <button role="tab" id="tab-obligations" aria-controls="panel-obligations" aria-selected="false">What you owe</button>
         <button role="tab" id="tab-clauses" aria-controls="panel-clauses" aria-selected="false">Clauses</button>
+        <button role="tab" id="tab-changes" aria-controls="panel-changes" aria-selected="false" hidden>What changed</button>
       </nav>
 
       <div id="panel-briefing" role="tabpanel" aria-labelledby="tab-briefing" class="panel"></div>
       <div id="panel-risks" role="tabpanel" aria-labelledby="tab-risks" class="panel" hidden></div>
       <div id="panel-obligations" role="tabpanel" aria-labelledby="tab-obligations" class="panel" hidden></div>
       <div id="panel-clauses" role="tabpanel" aria-labelledby="tab-clauses" class="panel" hidden></div>
+      <div id="panel-changes" role="tabpanel" aria-labelledby="tab-changes" class="panel" hidden></div>
       </div>
 
       <aside class="conversation" aria-labelledby="conv-title">
         <h2 id="conv-title">Ask about it</h2>
         <p class="hint">Try “What happens if I leave after four months?”, “Skip to payment terms”, or “Read clause 6.3 slowly”.</p>
-        <ol id="log" class="log" aria-live="polite"></ol>
+        <ol id="log" class="log" aria-live="polite" data-empty="Your questions and SaySure's answers appear here."></ol>
       <!-- Voice-first dock -->
       <div id="dock" class="dock" hidden>
         <div id="confirm" class="confirm" hidden>
@@ -161,6 +217,63 @@
     </form>
   </dialog>
 
+  <!-- G12: human help for high-risk items -->
+  <dialog id="help-dialog" aria-labelledby="help-title">
+    <form method="dialog" class="dialog-inner">
+      <h2 id="help-title">Free help from a person</h2>
+      <p class="sub">SaySure explains documents; it is not legal advice. For something serious, talk to a lawyer or a trusted advisor before agreeing. These free government services can help:</p>
+      <ul class="help-list">
+        <li><b>NALSA legal aid helpline</b><a href="tel:15100" class="help-num">15100</a><span>Free legal aid and advice from the National Legal Services Authority (toll-free).</span></li>
+        <li><b>Tele-Law</b><a href="tel:14454" class="help-num">14454</a><span>Talk to a panel lawyer before a dispute starts: toll-free line, the Tele-Law app, or your nearest Common Service Centre.</span></li>
+        <li><b>National Consumer Helpline</b><a href="tel:1915" class="help-num">1915</a><span>Complaints about insurance, banking, telecom, e-commerce and app terms (also 1800-11-4000).</span></li>
+      </ul>
+      <div class="actions"><button value="close" class="primary small">Close</button></div>
+    </form>
+  </dialog>
+
+  <!-- V2: compare two versions -->
+  <dialog id="compare-dialog" aria-labelledby="compare-title">
+    <form method="dialog" class="dialog-inner">
+      <h2 id="compare-title">Compare with another version</h2>
+      <p class="sub">Choose the other version of this agreement (old or new). SaySure will tell you exactly what changed, clause by clause.</p>
+      <div class="actions">
+        <label class="primary small file-btn"><input id="compare-file" type="file" accept="application/pdf,.pdf,image/*">Choose the other version</label>
+        <button type="button" id="compare-sample" class="text-btn" hidden>Use our sample: rental agreement, version 2</button>
+        <button value="close" class="text-btn">Cancel</button>
+      </div>
+      <p id="compare-status" class="status" role="status"></p>
+    </form>
+  </dialog>
+
+  <!-- V2: share a summary, only with consent -->
+  <dialog id="share-dialog" aria-labelledby="share-title">
+    <form method="dialog" class="dialog-inner">
+      <h2 id="share-title">Share a summary</h2>
+      <p class="sub">This is exactly what will be shared. The document itself is not shared, and no names or ID numbers are included.</p>
+      <pre id="share-preview" class="share-preview"></pre>
+      <label class="consent"><input type="checkbox" id="share-consent"> I want to share this summary</label>
+      <div class="actions">
+        <a id="share-whatsapp" class="primary small disabled" aria-disabled="true" target="_blank" rel="noopener">Share on WhatsApp</a>
+        <button type="button" id="share-copy" class="text-btn" disabled>Copy text</button>
+        <button value="close" class="text-btn">Close</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Memory: optional encrypted save -->
+  <dialog id="save-dialog" aria-labelledby="save-title">
+    <form method="dialog" class="dialog-inner">
+      <h2 id="save-title">Save for later?</h2>
+      <p class="sub">By default SaySure deletes your document when the session ends. If you save it, it is <b>encrypted</b> and kept for 7 days. The key stays only in this browser, so nobody else (including the server) can read it. You can delete it any time.</p>
+      <div class="actions">
+        <button type="button" id="save-confirm" class="primary small">Save encrypted for 7 days</button>
+        <button value="close" class="text-btn">Don't save</button>
+      </div>
+      <p id="save-status" class="status" role="status"></p>
+    </form>
+  </dialog>
+
+  <script src="/static/i18n.js"></script>
   <script src="/static/voice.js"></script>
   <script src="/static/timeline.js"></script>
   <script src="/static/app.js"></script>

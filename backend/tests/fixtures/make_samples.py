@@ -83,6 +83,15 @@ LOAN = [
 ]
 
 
+# Version 2 of the rental agreement, for "compare two versions"
+RENTAL_V2 = [x for x in RENTAL]
+RENTAL_V2 = [(k, t.replace("Rs. 12,500", "Rs. 14,000") if t else t) for k, t in RENTAL_V2]
+RENTAL_V2 = [(k, t.replace("lock-in period of 6 months", "lock-in period of 9 months") if t else t) for k, t in RENTAL_V2]
+RENTAL_V2 = [(k, t.replace("forfeits two months' rent", "forfeits three months' rent") if t else t) for k, t in RENTAL_V2]
+RENTAL_V2 = [x for x in RENTAL_V2 if not (x[1] or "").startswith("3.3 ")]
+_i = RENTAL_V2.index(("p", "7.1 Any dispute shall be settled by arbitration in Chennai, and the courts of Chennai alone shall have jurisdiction, as provided in Clause 9."))
+RENTAL_V2.insert(_i + 1, ("p", "7.2 The Tenant shall not keep pets in the premises without the Owner's written permission."))
+
 REPORT = [
     ("h", "Literature Survey: Mobile Health Record Companion for ASHA Workers in Low-Internet Areas"),
     ("p", "<b>Introduction</b>"),
@@ -136,5 +145,6 @@ if __name__ == "__main__":
     build(OUT / "internship_offer.pdf", OFFER)
     build(OUT / "business_loan.pdf", LOAN)
     build(OUT / "unnumbered_report.pdf", REPORT)
+    build(OUT / "rental_agreement_v2.pdf", RENTAL_V2)
     build_scanned(OUT / "rental_agreement.pdf", OUT / "rental_agreement_scanned.pdf")
     print("Samples written to", OUT)

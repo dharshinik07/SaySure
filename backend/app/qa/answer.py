@@ -20,9 +20,10 @@ NOT_FOUND = "This agreement does not mention that. You could ask the other party
 NOT_FOUND_DOC = "This document does not mention that."
 
 
-def not_found_text(doc: IngestedDocument) -> str:
+def not_found_text(doc: IngestedDocument, lang: str = "en") -> str:
+    from app import i18n
     from app.analysis.classify import looks_like_agreement
-    return NOT_FOUND if looks_like_agreement(doc) else NOT_FOUND_DOC
+    return i18n.t("not_found" if looks_like_agreement(doc) else "not_found_doc", lang)
 UNVERIFIED = ("I couldn't confirm an answer from the agreement's own words, so I won't guess. "
               "Try asking another way, or check with the other party or a lawyer.")
 ESCALATE = "This is important. Consider speaking to a lawyer or a trusted advisor before agreeing."
@@ -100,12 +101,20 @@ def to_sentences(claims: list[Claim], doc: IngestedDocument) -> list[CitedSenten
     return out
 
 
-def speak_sentences(sentences: list[CitedSentence], doc: IngestedDocument) -> str:
-    return " ".join(say_parts(sentences, doc))
+def speak_sentences(sentences: list[CitedSentence], doc: IngestedDocument, lang: str = "en") -> str:
+    return " ".join(say_parts(sentences, doc, lang))
 
 
-def say_parts(sentences: list[CitedSentence], doc: IngestedDocument) -> list[str]:
+def say_parts(sentences: list[CitedSentence], doc: IngestedDocument, lang: str = "en") -> list[str]:
     """One spoken line per sentence; the first sentence from each clause names it."""
+    from app import i18n
+    if i18n.norm(lang) != "en":
+        out, last = [], None
+        for s in sentences:
+            out.append(s.text if s.clause == last else
+                       i18n.t("according", lang, ref=i18n.ref(doc.clause(s.clause), lang), text=s.text))
+            last = s.clause
+        return out
     parts, last = [], None
     for s in sentences:
         text = s.text
@@ -127,11 +136,12 @@ def needs_escalation(clause_ids: list[str], analysis: Optional[Analysis]) -> boo
 
 
 def answer_question(question: str, doc: IngestedDocument, index: ClauseIndex,
-                    analysis: Optional[Analysis], provider: Provider) -> AnswerResult:
+                    analysis: Optional[Analysis], provider: Provider, lang: str = "en") -> AnswerResult:
+    from app import i18n
     retrieved = index.retrieve(question)
     user = (f"DOCUMENT CONTEXT (only these clauses):\n{clauses_context(retrieved)}\n\n"
             f"QUESTION: {mask(question)}")
-    raw = provider.complete_json(f"{RUNTIME_SYSTEM_PROMPT}\n\n{ANSWER_CONTRACT}", user,
+    raw = provider.complete_json(f"{RUNTIME_SYSTEM_PROMPT}\n\n{ANSWER_CONTRACT}\n{i18n.language_line(lang)}", user,
                                  strict_schema(_LLMAnswer), "cited_answer")
     out = _LLMAnswer.model_validate(raw)
     notices = [OCR_NOTE] if doc.used_ocr else []
@@ -142,15 +152,15 @@ def answer_question(question: str, doc: IngestedDocument, index: ClauseIndex,
         return AnswerResult(**base, kind="clarify", clarify=c, spoken=c.question)
 
     if out.not_found or not out.claims:
-        return AnswerResult(**base, not_found=True, spoken=not_found_text(doc))
+        return AnswerResult(**base, not_found=True, spoken=not_found_text(doc, lang))
 
     kept, report = verify_claims(out.claims, retrieved, provider)
     if not kept:
-        return AnswerResult(**base, not_found=True, spoken=UNVERIFIED, verification=report)
+        return AnswerResult(**base, not_found=True, spoken=i18n.t("unverified", lang), verification=report)
 
     sentences = to_sentences(kept, doc)
     escalate = needs_escalation([s.clause for s in sentences], analysis)
-    say = say_parts(sentences, doc) + ([ESCALATE] if escalate else []) + ([out.follow_up] if out.follow_up else [])
+    say = say_parts(sentences, doc, lang) + ([i18n.t("escalate", lang)] if escalate else []) + ([out.follow_up] if out.follow_up else [])
     spoken = " ".join(say)
     return AnswerResult(**base, sentences=sentences, spoken=spoken, say=say,
                         display_numbers=display_numbers([s.text for s in sentences]),

@@ -131,7 +131,7 @@ def test_briefing_format_and_verification(rental):
     assert b.dropped_claims == 1
     assert "Rs. 12,500" in b.display_numbers
     assert "Red, clause 6.3" in b.spoken
-    assert b.spoken.endswith("Want me to go deeper on any part? Tap the mic and ask.")
+    assert b.spoken.endswith("Want me to go deeper on any part? Tap the mic and ask, or try a quick check.")
     segs = b.segments
     assert segs[0].heading == "What this is" and segs[0].citation == "Clause 2.1, page 1"
     assert segs[0].say.startswith("According to clause 2.1, this is an 11-month")

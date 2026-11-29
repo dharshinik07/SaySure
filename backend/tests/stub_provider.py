@@ -30,8 +30,8 @@ class ScriptedProvider:
         r = self.responses[schema_name]
         return r(system, user, schema) if callable(r) else r
 
-    def transcribe(self, audio: bytes, filename: str, prompt: Optional[str] = None) -> str:
-        self.calls.append({"schema_name": "transcribe", "bytes": len(audio)})
+    def transcribe(self, audio: bytes, filename: str, prompt: Optional[str] = None, language: str = "en") -> str:
+        self.calls.append({"schema_name": "transcribe", "bytes": len(audio), "language": language, "prompt": prompt})
         return self.transcript
 
     def speak(self, text: str, slow: bool = False) -> tuple[bytes, str]:

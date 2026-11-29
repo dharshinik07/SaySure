@@ -24,6 +24,9 @@ _MULTI_HEADING = re.compile(rf"^(\d{{1,2}}(?:\.\d{{1,2}}){{1,3}})\.?\s+(\S.*)$")
 # "7. Text" / "7) Text" (single level needs '.' or ')')
 _SINGLE_HEADING = re.compile(r"^(\d{1,2})[.)]\s+(\S.*)$")
 
+# Signature / execution block: kept apart so it isn't glued onto the last clause (G9)
+_SIGNATURE = re.compile(r"^(signed\b|in witness|witness(es)?\b|signature|executed\b|accepted and agreed|please sign)", re.I)
+
 _PAGE_FURNITURE = re.compile(r"^\s*(page\s+\d+(\s+of\s+\d+)?|\d+\s*/\s*\d+|-\s*\d+\s*-)\s*$", re.IGNORECASE)
 
 _REF = re.compile(
@@ -109,6 +112,11 @@ def segment(pages: list[PageText]) -> list[Clause]:
             line = line.strip()
             if not line or _PAGE_FURNITURE.match(line):
                 continue
+            if _SIGNATURE.match(line) and current["clause_id"] not in ("preamble", "signatures"):
+                raw.append(current)
+                current = {"clause_id": "signatures", "title": "Signatures", "lines": [line],
+                           "page_start": page.page, "page_end": page.page}
+                continue
             heading = _match_heading(line)
             if heading:
                 cid, rest = heading
@@ -149,7 +157,7 @@ def segment(pages: list[PageText]) -> list[Clause]:
             return parts
 
     for c in clauses:
-        if c.clause_id != "preamble":
+        if c.clause_id not in ("preamble", "signatures"):
             parts = c.clause_id.split(".")
             for n in range(len(parts) - 1, 0, -1):
                 candidate = ".".join(parts[:n])

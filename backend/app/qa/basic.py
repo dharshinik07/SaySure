@@ -59,33 +59,38 @@ def _sent(c: Clause, text: str) -> CitedSentence:
                          clause_title=c.title, label=c.label)
 
 
-def _ref(s: CitedSentence) -> str:
-    return "The opening section" if s.clause == "preamble" else f"{s.label} {s.clause}"
+def _ref(s: CitedSentence, lang: str = "en") -> str:
+    from app import i18n
+    return i18n.ref_id(s.clause, s.label, lang)
 
 
-def quote_parts(sentences: list[CitedSentence]) -> list[str]:
+def quote_parts(sentences: list[CitedSentence], lang: str = "en") -> list[str]:
+    from app import i18n
+    from app.privacy.speech import speakable
     parts, last = [], None
     for s in sentences:
-        text = re.sub(r"\s*[•▪●]\s*", " ", s.text).strip()  # bullets are shown, not spoken
-        parts.append(text if s.clause == last else f"{_ref(s)} says: {text}")
+        text = speakable(re.sub(r"\s*[•▪●]\s*", " ", s.text).strip())  # bullets shown, not spoken; IDs never read aloud
+        parts.append(text if s.clause == last else f"{i18n.t('says', lang, ref=_ref(s, lang))} {text}")
         last = s.clause
     return parts
 
 
-def speak_quotes(sentences: list[CitedSentence]) -> str:
-    return " ".join(quote_parts(sentences))
+def speak_quotes(sentences: list[CitedSentence], lang: str = "en") -> str:
+    return " ".join(quote_parts(sentences, lang))
 
 
 # ---------------------------------------------------------------- answers
 
-def basic_answer(question: str, doc: IngestedDocument, index: ClauseIndex, analysis: Optional[Analysis]) -> AnswerResult:
+def basic_answer(question: str, doc: IngestedDocument, index: ClauseIndex, analysis: Optional[Analysis],
+                 lang: str = "en") -> AnswerResult:
+    from app import i18n
     own = set(tokens(question))                 # the user's own words
     q = set(tokens(question, expand=True))      # plus everyday-word synonyms
     scored = [(s, c) for s, c in index.score(question) if s > 0 and c.text]
     notices = [BASIC_NOTE] + ([OCR_NOTE] if doc.used_ocr else [])
     base = dict(question=question, notices=notices, retrieved=[c.clause_id for _, c in scored[:5]])
     if not scored:
-        return AnswerResult(**base, not_found=True, spoken=not_found_text(doc))
+        return AnswerResult(**base, not_found=True, spoken=not_found_text(doc, lang))
 
     top = scored[0][0]
     idf = index.idf
@@ -97,7 +102,7 @@ def basic_answer(question: str, doc: IngestedDocument, index: ClauseIndex, analy
     if m and doc.clause(m.group(1)) is not None and doc.clause(m.group(1)).text:
         c = doc.clause(m.group(1))  # "What does section 2 say?" names the place directly
         picked = [_sent(c, x) for x in split_sentences(c.text)[:2]]
-        return AnswerResult(**base, sentences=picked, spoken=speak_quotes(picked), say=quote_parts(picked),
+        return AnswerResult(**base, sentences=picked, spoken=speak_quotes(picked, lang), say=quote_parts(picked, lang),
                             display_numbers=display_numbers([x.text for x in picked]),
                             escalate=needs_escalation([c.clause_id], analysis))
     if content:
@@ -105,7 +110,7 @@ def basic_answer(question: str, doc: IngestedDocument, index: ClauseIndex, analy
             return t in idf or any(x in idf for x in tokens(t, expand=True))
         weight = {t: idf.get(t, max_idf) for t in content}
         if sum(w for t, w in weight.items() if covered(t)) < 0.5 * sum(weight.values()):
-            return AnswerResult(**base, not_found=True, spoken=not_found_text(doc))
+            return AnswerResult(**base, not_found=True, spoken=not_found_text(doc, lang))
     # Ambiguity needs no extra step here: when two sections match, both cited sentences are shown.
     wants_amount = bool(re.search(r"\b(how much|amount|cost|price|fee|charges?)\b", question, re.I))
     candidates: list[tuple[float, CitedSentence]] = []
@@ -131,10 +136,10 @@ def basic_answer(question: str, doc: IngestedDocument, index: ClauseIndex, analy
     candidates.sort(key=lambda x: -x[0])
     picked = [s for _, s in candidates[:2]]
     if not picked:
-        return AnswerResult(**base, not_found=True, spoken=not_found_text(doc))
+        return AnswerResult(**base, not_found=True, spoken=not_found_text(doc, lang))
 
     escalate = needs_escalation([s.clause for s in picked], analysis)
-    say = quote_parts(picked) + ([ESCALATE] if escalate else [])
+    say = quote_parts(picked, lang) + ([i18n.t("escalate", lang)] if escalate else [])
     return AnswerResult(**base, sentences=picked, spoken=" ".join(say), say=say,
                         display_numbers=display_numbers([s.text for s in picked]), escalate=escalate)
 
@@ -156,7 +161,8 @@ def _pick(doc: IngestedDocument, test, limit: int, used: set) -> list[CitedSente
     return out
 
 
-def basic_document_overview(doc: IngestedDocument) -> Briefing:
+def basic_document_overview(doc: IngestedDocument, lang: str = "en") -> Briefing:
+    from app import i18n
     """For reports, notices and letters: name the sections, then the opening sentence of each."""
     parts = [c for c in doc.clauses if c.clause_id != "preamble" and c.text]
     pre = doc.clause("preamble")
@@ -165,21 +171,23 @@ def basic_document_overview(doc: IngestedDocument) -> Briefing:
     titles = [c.title for c in parts if c.title and "(continued)" not in c.title]
     sections = [BriefingSection(key="what_it_is", heading="What this is", sentences=what),
                 BriefingSection(key="key_points", heading="Section by section", sentences=points)]
-    segments = build_segments(doc, sections[:1], [], None, quote_parts)
+    parts_fn = lambda ss: quote_parts(ss, lang)  # noqa: E731
+    segments = build_segments(doc, sections[:1], [], None, parts_fn, lang)
     if titles:
-        listing = (f"It has {len(titles)} sections: " + ", ".join(titles[:-1]) +
-                   (f" and {titles[-1]}." if len(titles) > 1 else f"{titles[0]}."))
-        segments.insert(len(segments) - 1, type(segments[0])(heading="What this is", say=listing, text=listing))
-    rest = build_segments(doc, sections[1:], [], None, quote_parts)
+        joined = (", ".join(titles[:-1]) + f" {i18n.t('and', lang)} {titles[-1]}") if len(titles) > 1 else titles[0]
+        listing = i18n.t("sections", lang, n=len(titles), list=joined)
+        segments.insert(len(segments) - 1, type(segments[0])(heading=i18n.heading("What this is", lang), say=listing, text=listing))
+    rest = build_segments(doc, sections[1:], [], None, parts_fn, lang)
     segments = segments[:-1] + rest
     return Briefing(segments=segments, sections=sections, risks_spoken="", spoken=" ".join(s.say for s in segments),
                     display_numbers=display_numbers([s.text for s in what + points]), dropped_claims=0, verification=[])
 
 
-def basic_briefing(doc: IngestedDocument, analysis: Analysis) -> Briefing:
+def basic_briefing(doc: IngestedDocument, analysis: Analysis, lang: str = "en") -> Briefing:
+    from app import i18n
     from app.analysis.classify import looks_like_agreement
     if not looks_like_agreement(doc):
-        return basic_document_overview(doc)
+        return basic_document_overview(doc, lang)
     used: set = set()
     pre = doc.clause("preamble")
     what = []
@@ -200,10 +208,10 @@ def basic_briefing(doc: IngestedDocument, analysis: Analysis) -> Briefing:
         BriefingSection(key="must_do", heading="What you must do", sentences=must),
         BriefingSection(key="how_it_ends", heading="How it ends", sentences=ends),
     ]
-    intro = [f"This looks like {TYPE_NAMES[analysis.document_type]}." if analysis.document_type != DocumentType.other
-             else "Here is what this agreement says."]
-    segments = build_segments(doc, sections, intro, analysis, quote_parts)
-    risks = risks_sentence(analysis, doc=doc)
+    intro = [i18n.t("overview", lang, type=i18n.TYPES[analysis.document_type.value][i18n.norm(lang)])
+             if analysis.document_type != DocumentType.other else i18n.t("overview_generic", lang)]
+    segments = build_segments(doc, sections, intro, analysis, lambda ss: quote_parts(ss, lang), lang)
+    risks = risks_sentence(analysis, doc=doc, lang=lang)
     texts = [s.text for sec in sections for s in sec.sentences]
     return Briefing(segments=segments, sections=sections, risks_spoken=risks, spoken=" ".join(s.say for s in segments),
                     display_numbers=display_numbers(texts), dropped_claims=0, verification=[])

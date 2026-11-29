@@ -24,8 +24,10 @@ def test_rental_clause_ids_in_order():
     ids = [c.clause_id for c in doc.clauses]
     assert ids == [
         "preamble", "1", "1.1", "1.2", "2", "2.1", "2.2", "3", "3.1", "3.2", "3.3",
-        "4", "4.1", "4.2", "5", "5.1", "5.2", "6", "6.1", "6.2", "6.3", "7", "7.1",
+        "4", "4.1", "4.2", "5", "5.1", "5.2", "6", "6.1", "6.2", "6.3", "7", "7.1", "signatures",
     ]
+    assert doc.clause("signatures").citation == "Signatures, page 3"
+    assert "Signed by" not in doc.clause("7.1").text   # signature line not glued onto the last clause
     assert not doc.used_ocr
 
 
@@ -77,7 +79,7 @@ def test_numbers_survive_extraction():
 
 def test_offer_keyword_headings():
     doc = load("internship_offer.pdf")
-    assert [c.clause_id for c in doc.clauses] == ["preamble", "1", "2", "3", "4", "5"]
+    assert [c.clause_id for c in doc.clauses] == ["preamble", "1", "2", "3", "4", "5", "signatures"]
     assert doc.clause("3").title == "Service Bond"
     assert "1,50,000" in doc.clause("3").text
     assert doc.clause("3").references == ["5"]

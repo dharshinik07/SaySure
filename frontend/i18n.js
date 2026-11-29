@@ -1,0 +1,200 @@
+/* SaySure interface language: English, Tamil, Hindi.
+   Strings are keyed by their English text, so the same table translates the static markup
+   (applied by walking the page) and messages built in app.js / voice.js (via Lang.t). Quotes from
+   the document itself are never translated: SaySure explains around them, it doesn't rewrite them. */
+(() => {
+  "use strict";
+  const KEY = "saysure.language";
+  const SPEECH = { en: "en-IN", ta: "ta-IN", hi: "hi-IN" };
+  const NATIVE = { en: "English", ta: "தமிழ்", hi: "हिन्दी" };
+
+  // English -> [Tamil, Hindi]
+  const T = {
+    "Get help": ["உதவி", "मदद"],
+    "End session": ["முடி", "खत्म करें"],
+    "SaySure explains what an agreement says. It is not legal advice.":
+      ["ஒப்பந்தம் என்ன சொல்கிறது என்பதை SaySure விளக்குகிறது. இது சட்ட ஆலோசனை அல்ல.",
+       "SaySure बताता है कि अनुबंध में क्या लिखा है। यह कानूनी सलाह नहीं है।"],
+    "Talk to your agreement.": ["உங்கள் ஒப்பந்தத்துடன் பேசுங்கள்.", "अपने अनुबंध से बात कीजिए।"],
+    "Upload a rental agreement, offer letter, loan or policy. SaySure reads it out to you in plain words: what you pay, what you must do and what to watch out for. Then just ask, out loud. Every answer shows the clause it came from.":
+      ["வாடகை ஒப்பந்தம், வேலை வாய்ப்புக் கடிதம், கடன் அல்லது பாலிசியைப் பதிவேற்றுங்கள். நீங்கள் என்ன செலுத்த வேண்டும், என்ன செய்ய வேண்டும், எதில் கவனமாக இருக்க வேண்டும் என்பதை SaySure எளிய சொற்களில் படித்துச் சொல்லும். பிறகு குரலில் கேளுங்கள். ஒவ்வொரு பதிலும் அது வந்த பிரிவைக் காட்டும்.",
+       "किराया अनुबंध, ऑफ़र लेटर, लोन या पॉलिसी अपलोड करें। SaySure आसान शब्दों में पढ़कर सुनाता है: आपको क्या देना है, क्या करना है और किस बात से सावधान रहना है। फिर बोलकर पूछिए। हर जवाब दिखाता है कि वह किस क्लॉज़ से आया।"],
+    "Choose a PDF": ["PDF-ஐத் தேர்ந்தெடுங்கள்", "PDF चुनें"],
+    "or drop it here. Photos of paper agreements work too.":
+      ["அல்லது இங்கே இழுத்து விடுங்கள். காகித ஒப்பந்தத்தின் புகைப்படமும் போதும்.",
+       "या यहाँ छोड़ें। काग़ज़ी अनुबंध की फ़ोटो भी चलेगी।"],
+    "Take a photo": ["புகைப்படம் எடு", "फ़ोटो लें"],
+    "Paste text": ["உரையை ஒட்டு", "टेक्स्ट चिपकाएँ"],
+    "Use a link": ["இணைப்பைப் பயன்படுத்து", "लिंक दें"],
+    "Explain this text": ["இந்த உரையை விளக்கு", "यह टेक्स्ट समझाएँ"],
+    "Explain this page": ["இந்தப் பக்கத்தை விளக்கு", "यह पेज समझाएँ"],
+    "No agreement handy? Try one of ours:": ["ஒப்பந்தம் கையில் இல்லையா? எங்களுடையதில் ஒன்றை முயலுங்கள்:", "अनुबंध पास नहीं है? हमारा एक आज़माइए:"],
+    "PG rental agreement": ["PG வாடகை ஒப்பந்தம்", "PG किराया अनुबंध"],
+    "Internship offer": ["இன்டர்ன்ஷிப் வாய்ப்பு", "इंटर्नशिप ऑफ़र"],
+    "With a service bond": ["சேவைப் பத்திரத்துடன்", "सर्विस बॉन्ड के साथ"],
+    "Shop loan": ["கடைக் கடன்", "दुकान का लोन"],
+    "With a personal guarantee": ["தனிப்பட்ட உத்தரவாதத்துடன்", "निजी गारंटी के साथ"],
+    "Saved on this device": ["இந்தச் சாதனத்தில் சேமித்தவை", "इस डिवाइस पर सहेजे गए"],
+    "Your document is kept only for this session and deleted when you end it. Phone, PAN and Aadhaar numbers are hidden before any text is sent to the AI.":
+      ["உங்கள் ஆவணம் இந்த அமர்வுக்கு மட்டுமே வைக்கப்பட்டு, நீங்கள் முடிக்கும்போது நீக்கப்படும். AI-க்கு அனுப்பும் முன் தொலைபேசி, PAN, ஆதார் எண்கள் மறைக்கப்படும்.",
+       "आपका दस्तावेज़ सिर्फ़ इस सत्र के लिए रखा जाता है और खत्म करने पर मिटा दिया जाता है। AI को भेजने से पहले फ़ोन, PAN और आधार नंबर छिपा दिए जाते हैं।"],
+    "Reading your document": ["உங்கள் ஆவணத்தைப் படிக்கிறோம்", "आपका दस्तावेज़ पढ़ा जा रहा है"],
+    "Reading the pages": ["பக்கங்களைப் படிக்கிறோம்", "पन्ने पढ़े जा रहे हैं"],
+    "Finding clauses and pages": ["பிரிவுகளையும் பக்கங்களையும் கண்டறிகிறோம்", "क्लॉज़ और पन्ने ढूँढे जा रहे हैं"],
+    "Checking for risks": ["அபாயங்களைச் சரிபார்க்கிறோம்", "जोखिम जाँचे जा रहे हैं"],
+    "Preparing your spoken briefing": ["உங்கள் குரல் விளக்கத்தைத் தயாரிக்கிறோம்", "आपकी बोली गई जानकारी तैयार हो रही है"],
+    "Choose a different file": ["வேறு கோப்பைத் தேர்ந்தெடு", "दूसरी फ़ाइल चुनें"],
+    "You are": ["நீங்கள்", "आप हैं"],
+    "Compare with another version": ["வேறொரு பதிப்புடன் ஒப்பிடு", "दूसरे संस्करण से तुलना करें"],
+    "Share summary": ["சுருக்கத்தைப் பகிர்", "सारांश साझा करें"],
+    "Save for later": ["பின்னர் பார்க்கச் சேமி", "बाद के लिए सहेजें"],
+    "Briefing": ["விளக்கம்", "जानकारी"],
+    "Previous sentence": ["முந்தைய வாக்கியம்", "पिछला वाक्य"],
+    "Play briefing": ["விளக்கத்தை இயக்கு", "जानकारी सुनाएँ"],
+    "Next sentence": ["அடுத்த வாக்கியம்", "अगला वाक्य"],
+    "Slower": ["மெதுவாக", "धीरे"],
+    "Quick check": ["சிறு சோதனை", "छोटी जाँच"],
+    "Next question": ["அடுத்த கேள்வி", "अगला सवाल"],
+    "Back to briefing": ["விளக்கத்திற்குத் திரும்பு", "जानकारी पर लौटें"],
+    "What we read": ["நாங்கள் படித்தது", "हमने क्या पढ़ा"],
+    "Transcript": ["உரை", "लिखित रूप"],
+    "Risks": ["அபாயங்கள்", "जोखिम"],
+    "What you owe": ["நீங்கள் செலுத்த வேண்டியது", "आपको क्या देना है"],
+    "Clauses": ["பிரிவுகள்", "क्लॉज़"],
+    "What changed": ["என்ன மாறியது", "क्या बदला"],
+    "Ask about it": ["இதைப் பற்றிக் கேளுங்கள்", "इसके बारे में पूछिए"],
+    "Try “What happens if I leave after four months?”, “Skip to payment terms”, or “Read clause 6.3 slowly”.":
+      ["“நான்கு மாதம் கழித்து வெளியேறினால் என்ன ஆகும்?”, “payment terms-க்கு போ”, அல்லது “clause 6.3 மெதுவா படி” என்று முயலுங்கள்.",
+       "“चार महीने बाद छोड़ूँ तो क्या होगा?”, “payment terms पर जाओ”, या “clause 6.3 धीरे से पढ़ो” आज़माइए।"],
+    "Yes, ask it": ["ஆம், கேள்", "हाँ, पूछो"],
+    "Let me fix it": ["நான் திருத்துகிறேன்", "मैं ठीक करता हूँ"],
+    "Type a question": ["கேள்வியைத் தட்டச்சு செய்யுங்கள்", "सवाल लिखें"],
+    "Type, or tap the mic and speak": ["தட்டச்சு செய்யுங்கள், அல்லது மைக்கைத் தட்டிப் பேசுங்கள்", "लिखें, या माइक दबाकर बोलें"],
+    "Send question": ["கேள்வியை அனுப்பு", "सवाल भेजें"],
+    "Tap to speak": ["பேசத் தட்டுங்கள்", "बोलने के लिए दबाएँ"],
+    "Stop speaking": ["பேசுவதை நிறுத்து", "बोलना बंद करें"],
+    "Read it aloud": ["சத்தமாகப் படி", "पढ़कर सुनाएँ"],
+    "Close": ["மூடு", "बंद करें"],
+    "Cancel": ["ரத்து", "रद्द करें"],
+    "Free help from a person": ["ஒருவரிடமிருந்து இலவச உதவி", "किसी व्यक्ति से मुफ़्त मदद"],
+    "Share a summary": ["சுருக்கத்தைப் பகிருங்கள்", "सारांश साझा करें"],
+    "Share on WhatsApp": ["WhatsApp-ல் பகிர்", "WhatsApp पर साझा करें"],
+    "Copy text": ["உரையை நகலெடு", "टेक्स्ट कॉपी करें"],
+    "Save for later?": ["பின்னர் பார்க்கச் சேமிக்கவா?", "बाद के लिए सहेजें?"],
+    "Save encrypted for 7 days": ["7 நாட்களுக்கு மறையாக்கிச் சேமி", "7 दिन के लिए एन्क्रिप्ट करके सहेजें"],
+    "Don't save": ["சேமிக்க வேண்டாம்", "मत सहेजें"],
+    "Choose the other version": ["மற்ற பதிப்பைத் தேர்ந்தெடு", "दूसरा संस्करण चुनें"],
+    // Messages from voice.js / app.js
+    "Listening… pause when you're done.": ["கேட்கிறேன்… முடிந்ததும் நிறுத்துங்கள்.", "सुन रहा हूँ… बोल लें तो रुकिए।"],
+    "Understanding what you said…": ["நீங்கள் சொன்னதைப் புரிந்துகொள்கிறேன்…", "आपकी बात समझ रहा हूँ…"],
+    "I didn't hear anything. Tap the mic when you're ready.": ["எதுவும் கேட்கவில்லை. தயாரானதும் மைக்கைத் தட்டுங்கள்.", "कुछ सुनाई नहीं दिया। तैयार हों तो माइक दबाइए।"],
+    "Sorry, I didn't catch that. Could you say it again?": ["மன்னிக்கவும், புரியவில்லை. மீண்டும் சொல்ல முடியுமா?", "माफ़ कीजिए, समझ नहीं आया। फिर से बोलेंगे?"],
+    " You can also type your question below.": [" உங்கள் கேள்வியைக் கீழே தட்டச்சும் செய்யலாம்.", " आप नीचे सवाल लिख भी सकते हैं।"],
+    "It's a bit noisy. Hold the phone closer and speak clearly.": ["சத்தம் அதிகம். போனை அருகில் வைத்துத் தெளிவாகப் பேசுங்கள்.", "थोड़ा शोर है। फ़ोन पास रखकर साफ़ बोलिए।"],
+    "Microphone permission was denied. Allow it in your browser settings, or type instead.":
+      ["மைக் அனுமதி மறுக்கப்பட்டது. உலாவி அமைப்பில் அனுமதியுங்கள், அல்லது தட்டச்சு செய்யுங்கள்.", "माइक की अनुमति नहीं मिली। ब्राउज़र सेटिंग में अनुमति दें, या लिखकर पूछें।"],
+    "Say yes, or no.": ["ஆமா அல்லது இல்லை என்று சொல்லுங்கள்.", "हाँ या नहीं बोलिए।"],
+    "Your browser has no speech voice available. Read along on screen and use the arrows to move on.":
+      ["உங்கள் உலாவியில் குரல் இல்லை. திரையில் படித்து, அம்புக்குறிகளால் முன்னேறுங்கள்.", "आपके ब्राउज़र में आवाज़ उपलब्ध नहीं है। स्क्रीन पर पढ़ें और तीरों से आगे बढ़ें।"],
+    "This browser has no voice for this language, so the briefing is read in English where needed. Text on screen is in your language.":
+      ["இந்த உலாவியில் இந்த மொழிக்குக் குரல் இல்லை. திரையில் உள்ள உரை உங்கள் மொழியில் உள்ளது.", "इस ब्राउज़र में इस भाषा की आवाज़ नहीं है। स्क्रीन पर लिखा आपकी भाषा में है।"],
+    "Rental agreement": ["வாடகை ஒப்பந்தம்", "किराया अनुबंध"],
+    "Offer letter": ["வேலை வாய்ப்புக் கடிதம்", "ऑफ़र लेटर"],
+    "Loan agreement": ["கடன் ஒப்பந்தம்", "लोन अनुबंध"],
+    "Insurance policy": ["காப்பீட்டுப் பாலிசி", "बीमा पॉलिसी"],
+    "Terms of service": ["சேவை விதிமுறைகள்", "सेवा की शर्तें"],
+    "Document": ["ஆவணம்", "दस्तावेज़"],
+    "AI explanations": ["AI விளக்கம்", "AI व्याख्या"],
+    "Basic mode": ["அடிப்படை முறை", "बेसिक मोड"],
+    "page": ["பக்கம்", "पेज"], "pages": ["பக்கங்கள்", "पेज"],
+    "Your questions and SaySure's answers appear here.": ["உங்கள் கேள்விகளும் SaySure பதில்களும் இங்கே வரும்.", "आपके सवाल और SaySure के जवाब यहाँ दिखेंगे।"],
+    "Basic mode: these are the agreement's own words. Add an OpenAI key for plain-English explanations.":
+      ["அடிப்படை முறை: இவை ஒப்பந்தத்தின் சொந்த வார்த்தைகள். எளிய விளக்கத்திற்கு OpenAI key சேர்க்கவும்.",
+       "बेसिक मोड: ये अनुबंध के अपने शब्द हैं। आसान व्याख्या के लिए OpenAI key जोड़ें।"],
+    "Tenant": ["வாடகைதாரர்", "किरायेदार"], "Owner": ["உரிமையாளர்", "मकान मालिक"],
+    "Student or intern": ["மாணவர் / இன்டர்ன்", "छात्र या इंटर्न"], "Employee": ["ஊழியர்", "कर्मचारी"],
+    "Borrower": ["கடன் வாங்குபவர்", "कर्ज़दार"], "Guarantor": ["உத்தரவாதம் அளிப்பவர்", "गारंटर"],
+    "This is important. Consider speaking to a lawyer or trusted advisor before agreeing.":
+      ["இது முக்கியமானது. ஒப்புக்கொள்ளும் முன் வழக்கறிஞர் அல்லது நம்பகமான ஆலோசகரிடம் பேசுங்கள்.",
+       "यह ज़रूरी है। हामी भरने से पहले किसी वकील या भरोसेमंद सलाहकार से बात करें।"],
+    "Free legal help": ["இலவச சட்ட உதவி", "मुफ़्त कानूनी मदद"],
+    "Red": ["சிவப்பு", "लाल"], "Amber": ["மஞ்சள்", "पीला"], "Green": ["பச்சை", "हरा"],
+  };
+
+  let code = "en";
+  try { code = localStorage.getItem(KEY) || "en"; } catch { /* storage blocked */ }
+  if (!SPEECH[code]) code = "en";
+
+  const t = (en) => (code === "en" || !T[en] ? en : T[en][code === "ta" ? 0 : 1]);
+
+  // Translate elements whose own text, placeholder or label is a known English string.
+  function apply(root = document) {
+    document.documentElement.lang = code;
+    for (const el of root.querySelectorAll("body *:not(script):not(style)")) {
+      if (el.closest("[data-no-i18n]")) continue;
+      if (!el.children.length) {
+        const en = el.dataset.en ?? el.textContent.trim();
+        if (T[en]) { el.dataset.en = en; el.textContent = t(en); }
+      } else {
+        // label with an <input> inside: translate its trailing text node only
+        for (const n of el.childNodes) {
+          if (n.nodeType !== 3) continue;
+          const en = n.__en ?? n.textContent.trim();
+          if (en && T[en]) { n.__en = en; n.textContent = t(en); }
+        }
+      }
+      for (const attr of ["placeholder", "aria-label"]) {
+        const key = `en${attr === "placeholder" ? "Ph" : "Aria"}`;
+        const en = el.dataset[key] ?? el.getAttribute(attr);
+        if (en && T[en]) { el.dataset[key] = en; el.setAttribute(attr, t(en)); }
+      }
+    }
+  }
+
+  const listeners = [];
+  function set(next) {
+    if (!SPEECH[next] || next === code) return;
+    code = next;
+    try { localStorage.setItem(KEY, code); } catch { /* ignore */ }
+    apply();
+    listeners.forEach((fn) => fn(code));
+  }
+
+  // Split text into runs by script so English quotes from the document are spoken with an
+  // English voice and Tamil/Hindi explanation with the matching voice.
+  function runs(text) {
+    if (code === "en") return [{ text, lang: SPEECH.en }];
+    const native = code === "ta" ? /[\u0B80-\u0BFF]/ : /[\u0900-\u097F]/;
+    const out = [];
+    let cur = null;
+    for (const w of text.split(/\s+/).filter(Boolean)) {
+      // numbers and punctuation stay with whatever run they are in
+      const kind = native.test(w) ? SPEECH[code] : /[A-Za-z]{2,}/.test(w) ? SPEECH.en : null;
+      if (!cur) cur = { text: w, lang: kind || SPEECH[code] };
+      else if (!kind || kind === cur.lang) cur.text += " " + w;
+      else { out.push(cur); cur = { text: w, lang: kind }; }
+    }
+    if (cur) out.push(cur);
+    // a short English word inside Tamil/Hindi ("PDF", "lock-in") is read in the native voice
+    if (out.length > 1) for (const r of out) if (r.lang === SPEECH.en && r.text.split(" ").length < 3) r.lang = SPEECH[code];
+    const res = [];
+    for (const r of out) {
+      const last = res[res.length - 1];
+      if (last && last.lang === r.lang) last.text += " " + r.text; else res.push(r);
+    }
+    return res.length ? res : [{ text, lang: SPEECH[code] }];
+  }
+
+  function mountPicker() {
+    const sel = document.getElementById("language");
+    if (!sel) return;
+    sel.value = code;
+    sel.addEventListener("change", () => set(sel.value));
+  }
+
+  window.Lang = {
+    get code() { return code; }, get speech() { return SPEECH[code]; }, NATIVE, SPEECH,
+    t, set, apply, runs, onChange: (fn) => listeners.push(fn),
+  };
+  document.addEventListener("DOMContentLoaded", () => { mountPicker(); apply(); });
+})();

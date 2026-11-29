@@ -25,6 +25,12 @@ class Session:
     nav_history: list[str] = field(default_factory=list)  # for "go back"
     current_clause: Optional[str] = None                  # clause the user is "on"
     ai_down: Optional[str] = None                         # set when OpenAI failed; answers use basic mode
+    base_analysis: Optional[Analysis] = None              # before personalisation
+    role: Optional[str] = None                            # G6: tenant / owner / student / ...
+    mode: str = "basic"                                   # "ai" or "basic" briefing
+    quiz: Optional[list] = None
+    quiz_results: list[dict] = field(default_factory=list)
+    language: str = "en"
     last_used: float = field(default_factory=time.time)
 
 
