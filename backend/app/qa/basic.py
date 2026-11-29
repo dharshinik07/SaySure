@@ -1,9 +1,9 @@
 """Basic mode: works with NO API key.
 
-Instead of an AI paraphrase, SaySure picks the agreement's own sentences
-(by relevance) and cites their clause and page. Nothing is generated, so
-nothing can be invented; the trade-off is legal wording instead of plain
-English. With OPENAI_API_KEY set, the AI explanations replace this.
+Questions are first understood (app/qa/understand.py): what kind of question it is, which facts in the
+document answer it, and what they mean for the person (with any arithmetic shown). Anything else falls
+back to finding the most relevant sentences. Everything is built from the document's own words, put
+into plain language, and cited; nothing is invented. An AI key adds free-form reasoning on top.
 """
 from __future__ import annotations
 
@@ -18,7 +18,8 @@ from app.qa.answer import (not_found_text, OCR_NOTE, AnswerResult, CitedSentence
 from app.qa.briefing import CLOSING, Briefing, BriefingSection, build_segments, risks_sentence
 from app.qa.retrieve import ClauseIndex, tokens
 
-BASIC_NOTE = "Basic mode: these are the agreement's own words. Add an OpenAI key for plain-English explanations."
+BASIC_NOTE = ("Basic mode: answers are worked out from the agreement's own words, without AI. Tap a clause to see "
+              "the exact text. Add a free Gemini or Groq key for fuller explanations.")
 
 TYPE_NAMES = {
     DocumentType.rental: "a rental agreement", DocumentType.employment: "an employment or internship offer",
@@ -83,9 +84,46 @@ def speak_quotes(sentences: list[CitedSentence], lang: str = "en") -> str:
 
 # ---------------------------------------------------------------- answers
 
-def basic_answer(question: str, doc: IngestedDocument, index: ClauseIndex, analysis: Optional[Analysis],
-                 lang: str = "en") -> AnswerResult:
+def understood_answer(question: str, doc: IngestedDocument, analysis: Optional[Analysis], lang: str = "en",
+                      role: Optional[str] = None) -> Optional[AnswerResult]:
+    """An answer that understands the question type (see understand.py), or None."""
     from app import i18n
+    from app.qa import understand
+    u = understand.answer(question, doc, analysis, role)
+    if u is None or not u.lines:
+        return None
+    notices = [BASIC_NOTE] + ([OCR_NOTE] if doc.used_ocr else [])
+    general = [understand.tr(l.text, lang) for l in u.lines if l.clause is None]   # e.g. what a legal word means
+    cited = [l for l in u.lines if l.clause is not None]
+    sentences = [CitedSentence(text=understand.tr(l.text, lang), clause=l.clause.clause_id, page=l.clause.page_start,
+                               citation=l.clause.citation, clause_title=l.clause.title, label=l.clause.label,
+                               calculation=l.calculation) for l in cited]
+    lead = understand.tr(u.lead, lang)
+    say = [x for x in [lead] + general if x]
+    last = None
+    for sent in sentences:
+        ref = _ref(sent, lang)
+        if sent.clause == last:
+            say.append(sent.text)
+        else:
+            say.append(i18n.t("according", lang, ref=ref, text=sent.text[:1].lower() + sent.text[1:])
+                       if sent.label != "At" else f"{i18n.t('said_at', lang, id=sent.clause)} {sent.text}")
+        last = sent.clause
+    escalate = u.intent in ("leave", "risks", "consequence") and needs_escalation([x.clause for x in sentences], analysis)
+    if escalate:
+        say.append(i18n.t("escalate", lang))
+    return AnswerResult(question=question, sentences=sentences, spoken=" ".join(say), say=say, notices=notices,
+                        display_numbers=display_numbers([x.text for x in sentences] + [lead or ""]),
+                        escalate=escalate, retrieved=[x.clause for x in sentences], intent=u.intent, lead=lead,
+                        general=general)
+
+
+def basic_answer(question: str, doc: IngestedDocument, index: ClauseIndex, analysis: Optional[Analysis],
+                 lang: str = "en", role: Optional[str] = None) -> AnswerResult:
+    from app import i18n
+    smart = understood_answer(question, doc, analysis, lang, role)
+    if smart is not None:
+        return smart
     own = set(tokens(question))                 # the user's own words
     q = set(tokens(question, expand=True))      # plus everyday-word synonyms
     scored = [(s, c) for s, c in index.score(question) if s > 0 and c.text]
@@ -191,9 +229,21 @@ def basic_document_overview(doc: IngestedDocument, lang: str = "en") -> Briefing
                     display_numbers=display_numbers([s.text for s in what + points]), dropped_claims=0, verification=[])
 
 
-def basic_briefing(doc: IngestedDocument, analysis: Analysis, lang: str = "en") -> Briefing:
+def plain_parts(sentences: list[CitedSentence], lang: str = "en") -> list[str]:
+    """'According to clause 3.1, you must pay ...' (plain words; the exact text is one tap away)."""
+    from app import i18n
+    out, last = [], None
+    for s in sentences:
+        text = s.text[:1].lower() + s.text[1:]
+        out.append(s.text if s.clause == last else i18n.t("according", lang, ref=_ref(s, lang), text=text))
+        last = s.clause
+    return out
+
+
+def basic_briefing(doc: IngestedDocument, analysis: Analysis, lang: str = "en", role: Optional[str] = None) -> Briefing:
     from app import i18n
     from app.analysis.classify import looks_like_agreement
+    from app.qa.understand import glance, simplify
     if not looks_like_agreement(doc):
         return basic_document_overview(doc, lang)
     used: set = set()
@@ -216,9 +266,16 @@ def basic_briefing(doc: IngestedDocument, analysis: Analysis, lang: str = "en") 
         BriefingSection(key="must_do", heading="What you must do", sentences=must),
         BriefingSection(key="how_it_ends", heading="How it ends", sentences=ends),
     ]
+    for sec in sections[1:]:  # plain words; the preamble stays as written (names, place, date)
+        for x in sec.sentences:
+            x.text = simplify(x.text, role)
     intro = [i18n.t("overview", lang, type=i18n.TYPES[analysis.document_type.value][i18n.norm(lang)])
              if analysis.document_type != DocumentType.other else i18n.t("overview_generic", lang)]
-    segments = build_segments(doc, sections, intro, analysis, lambda ss: quote_parts(ss, lang), lang)
+    short = glance(doc, i18n.norm(lang))
+    if short:
+        intro.append(short)
+    segments = build_segments(doc, sections, intro, analysis, lambda ss: quote_parts(ss[:1], lang) + plain_parts(ss[1:], lang)
+                              if ss and ss[0].clause == "preamble" else plain_parts(ss, lang), lang)
     risks = risks_sentence(analysis, doc=doc, lang=lang)
     texts = [s.text for sec in sections for s in sec.sentences]
     return Briefing(segments=segments, sections=sections, risks_spoken=risks, spoken=" ".join(s.say for s in segments),

@@ -162,14 +162,17 @@ def test_api_upload_without_ai_uses_basic_mode(client, monkeypatch):
     assert any(c["clause_id"] == "6.3" for c in d["clauses"])
     assert any(f["clause"] == "6.3" and f["severity"] == "red" for f in d["analysis"]["flags"])
     a = client.post(f"/api/sessions/{d['session_id']}/analyze").json()
-    assert a["mode"] == "basic" and "OpenAI key" in a["notice"]
+    assert a["mode"] == "basic" and "Gemini or Groq key" in a["notice"]
     pay = next(s for s in a["briefing"]["sections"] if s["key"] == "pay")
     assert pay["sentences"][0]["citation"] == "Clause 3.1, page 1"
     assert "Rs. 12,500" in a["briefing"]["display_numbers"]
     assert a["timeline"]["recurring"][0]["clause"] == "3.1"
     r = client.post(f"/api/sessions/{d['session_id']}/ask", json={"text": "If I leave after four months, what do I pay?"}).json()
     assert r["kind"] == "answer" and r["sentences"][0]["clause"] == "6.3"
-    assert r["spoken"].startswith("Clause 6.3 says: If the Tenant leaves during the lock-in period")
+    # understood, not just quoted: the lock-in is applied to "four months" and the sum is shown
+    assert r["spoken"].startswith("Yes, it costs you. 4 months is inside the 6 months lock-in (Clause 6.2).")
+    assert r["sentences"][0]["calculation"] == "2 x 12,500 = 25,000" and "Rs. 25,000" in r["sentences"][0]["text"]
+    assert "6.1" in [x["clause"] for x in r["sentences"]]  # and the notice you must give
     r = client.post(f"/api/sessions/{d['session_id']}/ask", json={"text": "Can I keep a pet?"}).json()
     assert r["not_found"]
 

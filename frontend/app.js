@@ -87,7 +87,7 @@
     step("read", "active");
     try {
       const data = await api(endpoint, { method: "POST", body: fd });
-      Object.assign(state, { sid: data.session_id, doc: data, analysis: data.analysis, aiConfigured: data.ai_configured, aiDown: false });
+      Object.assign(state, { sid: data.session_id, doc: data, analysis: data.analysis, aiConfigured: data.ai_configured, caps: data.capabilities, aiDown: false });
       const sections = data.clauses.filter((c) => !["preamble", "signatures"].includes(c.clause_id));
       const isSections = sections.length && sections.every((c) => c.label === "Section");
       const isTalk = Array.isArray(data.promises);
@@ -192,7 +192,7 @@
     $("record-lines").innerHTML = "";
     let health = {};
     try { health = await (await fetch("/api/health")).json(); } catch { /* offline */ }
-    if (health.ai_configured && window.MediaRecorder && navigator.mediaDevices) {
+    if (health.ai_configured && health.capabilities?.asr && window.MediaRecorder && navigator.mediaDevices) {
       try {
         rec.stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
         rec.media = new MediaRecorder(rec.stream);
@@ -322,7 +322,8 @@
   function applyAnalysis(r) {
     const resumeAt = state.brief.active ? state.brief.index : null;
     if (resumeAt !== null) window.Voice?.stop();
-    Object.assign(state, { analysis: r.analysis, briefing: r.briefing, timeline: r.timeline || state.timeline, role: r.role });
+    Object.assign(state, { analysis: r.analysis, briefing: r.briefing, shortBriefing: r.briefing, timeline: r.timeline || state.timeline, role: r.role });
+    if (state.view === "all") setView("short");
     renderRoles();
     renderTranscript();
     renderRisks();
@@ -407,6 +408,37 @@
     document.querySelectorAll("[data-num]").forEach((n) => n.classList.toggle("lit", playing && s.text.includes(n.dataset.num)));
     setPlayIcon(playing);
   }
+
+  // ---------- short briefing / every clause ----------
+  state.view = "short";
+  function setView(view) {
+    state.view = view;
+    $("view-short").setAttribute("aria-pressed", String(view === "short"));
+    $("view-all").setAttribute("aria-pressed", String(view === "all"));
+  }
+  async function playEveryClause() {
+    if (!state.sid) return;
+    window.Voice?.stop();
+    setView("all");
+    try {
+      const r = await api(`/api/sessions/${state.sid}/walkthrough`, {
+        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ language: lang() }),
+      });
+      state.briefing = r.briefing;
+      renderTranscript();
+      selectTab("briefing");
+      startBriefing(0);
+    } catch (e) { setView("short"); setStatus($("mic-status"), e.message, true); }
+  }
+  function playShort() {
+    window.Voice?.stop();
+    setView("short");
+    if (state.shortBriefing) state.briefing = state.shortBriefing;
+    renderTranscript();
+    startBriefing(0);
+  }
+  $("view-all").addEventListener("click", () => { window.Voice?.unlock(); if (state.view !== "all") playEveryClause(); });
+  $("view-short").addEventListener("click", () => { window.Voice?.unlock(); if (state.view !== "short") playShort(); });
 
   function setPlayIcon(playing) {
     $("player").classList.toggle("is-playing", playing);
@@ -659,7 +691,11 @@
       el.classList.add("notfound");
       el.innerHTML = `<p>${esc(r.spoken)}</p>`;
     } else {
-      el.innerHTML = r.sentences.map((s, i) => `<p class="ans-seg" data-ans="${i}">${esc(s.text)}${citeChip(s.clause, s.page)}</p>`).join("") +
+      let k = 0;
+      const lead = r.lead ? `<p class="ans-seg ans-lead" data-ans="${k++}">${esc(r.lead)}</p>` : "";
+      const general = (r.general || []).map((g) => `<p class="ans-seg ans-general" data-ans="${k++}" data-note="${esc(L("General meaning, not from your document"))}">${esc(g)}</p>`).join("");
+      const calc = (c) => (c ? `<span class="calc" title="${esc(L("Worked out from the clause"))}">${esc(c.replace(/ x /g, " × "))}</span>` : "");
+      el.innerHTML = lead + general + r.sentences.map((s) => `<p class="ans-seg" data-ans="${k++}">${esc(s.text)}${calc(s.calculation)}${citeChip(s.clause, s.page)}${(s.also || []).map((a) => citeChip(a, (state.doc.clauses.find((c) => c.clause_id === a) || {}).page_start || s.page)).join("")}</p>`).join("") +
         numbersHTML(r.display_numbers) +
         (r.escalate ? `<p class="lawyer">${esc(L("This is important. Consider speaking to a lawyer or trusted advisor before agreeing."))} <button type="button" class="text-btn help-link">${esc(L("Free legal help"))}</button></p>` : "") +
         (r.follow_up ? `<p class="note">${esc(r.follow_up)}</p>` : "");
@@ -725,7 +761,7 @@
       if (r.kind !== "answer") {
         // Navigation / control commands ("skip to payment terms", "go back", "stop")
         el.previousElementSibling.remove(); el.remove();
-        window.Voice?.runResult(r, { goToClause, log: logNote, startQuiz });
+        window.Voice?.runResult(r, { goToClause, log: logNote, startQuiz, playEveryClause });
         return;
       }
       renderAnswer(el, r);
@@ -874,7 +910,7 @@
     try {
       const r = await api(`/api/saved/${id}/open`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ key: item.key }) });
       const d = r.document, an = r.analysis;
-      Object.assign(state, { sid: d.session_id, doc: d, aiConfigured: d.ai_configured, aiDown: false,
+      Object.assign(state, { sid: d.session_id, doc: d, aiConfigured: d.ai_configured, caps: d.capabilities, aiDown: false,
         analysis: an.analysis, briefing: an.briefing, timeline: an.timeline, mode: an.mode, notice: an.notice,
         roles: an.roles || [], role: an.role });
       renderMain(); show("screen-main"); startBriefing(0);
@@ -893,7 +929,7 @@
       if (!o) return;
       if (!o.engine) { note.dataset.en = o.hint; note.textContent = o.hint; note.className = "ocr-note warn"; note.hidden = false; }
       else if (o.cloud) {
-        const msg = "Photos and scans are read by OpenAI here, so names and numbers on the image are not masked.";
+        const msg = "Photos and scans are read by an AI service here, so names and numbers on the image are not masked.";
         note.dataset.en = msg; note.textContent = L(msg); note.className = "ocr-note"; note.hidden = false;
       }
     } catch { /* offline: uploads will explain */ }

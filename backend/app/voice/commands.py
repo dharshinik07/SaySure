@@ -85,6 +85,10 @@ def parse_command(text: str, doc: IngestedDocument, current: Optional[str], hist
         return {"kind": "control", "action": "stop"}
     if re.search(r"\b(quiz me|test me|check my understanding|ask me (some )?questions|comprehension check)\b", t):
         return {"kind": "control", "action": "quiz"}
+    if re.search(r"\b(every|each|all(?: the)?) (clause|clauses|section|sections|part|parts|point|points)\b|\bwalk me through\b|"
+                 r"\bgo through (?:it|everything|the whole|the entire|all)\b|\b(?:read|explain) (?:the )?(?:whole|entire|full) (?:thing|document|agreement)\b|"
+                 r"\bexplain everything\b|\bdon'?t (?:skip|miss) anything\b", t):
+        return {"kind": "control", "action": "walkthrough"}
     if t in {"repeat", "repeat that", "say that again", "again", "pardon", "what did you say"}:
         return {"kind": "control", "action": "repeat"}
     if t in {"slower", "slowly", "read slowly", "say it slowly", "slow down", "read that slowly", "more slowly"}:

@@ -106,7 +106,8 @@ def test_basic_briefing_framing_in_tamil(rental):
     b = basic_briefing(d, a, "ta")
     assert b.segments[0].say == "இது ஒரு வாடகை ஒப்பந்தம் போலத் தெரிகிறது."
     pay = next(s for s in b.segments if s.clause == "3.1")
-    assert pay.heading == "நீங்கள் செலுத்த வேண்டியது" and pay.say.startswith("பிரிவு 3.1 சொல்வது: The Tenant shall pay")
+    assert pay.heading == "நீங்கள் செலுத்த வேண்டியது" and pay.say.startswith("பிரிவு 3.1 படி, the Tenant must pay")
+    assert b.segments[1].say.startswith("சுருக்கமாக: வாடகை Rs. 12,500 மாதம், வைப்புத்தொகை Rs. 50,000")
     risk = next(s for s in b.segments if s.severity == "red")
     assert risk.say.startswith("சிவப்பு, பிரிவு 6.3:") and risk.text == i18n.reason(
         "Money you paid can be kept by the other side if a condition is not met.", "ta")

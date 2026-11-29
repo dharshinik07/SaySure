@@ -61,7 +61,18 @@ def _doc_payload(s) -> dict:
         "analysis": json.loads(s.analysis.model_dump_json()),
         "roles": roles_for(s.analysis.document_type),
         "ai_configured": get_provider() is not None,
+        "capabilities": capabilities(),
     }
+
+
+def capabilities() -> dict:
+    """What the configured AI services can do, so the app uses the browser for the rest."""
+    p = get_provider()
+    if p is None:
+        return {"asr": False, "tts": False, "vision": False}
+    if hasattr(p, "has"):
+        return {c: p.has(c) for c in ("asr", "tts", "vision")}
+    return {"asr": True, "tts": True, "vision": True}  # a single full provider (tests)
 
 
 # --- Routes -------------------------------------------------------------------
@@ -78,8 +89,8 @@ async def health(request: Request):
     p = get_provider()
     return JSONResponse({
         "status": "ok", "ai_configured": p is not None, "provider": p.name if p else None,
-        "models": {"llm": settings.llm_model, "small": settings.llm_small_model,
-                   "asr": settings.asr_model, "tts": settings.tts_model} if p else None,
+        "providers": p.status() if hasattr(p, "status") else None,
+        "capabilities": capabilities(),
         "active_sessions": len(store),
         "ocr": await run_in_threadpool(ocr_status),
     })
@@ -145,7 +156,7 @@ def rebuild_briefing(s):
     if s.verbal:  # G13: always the exact words said, with times
         s.briefing = verbal_briefing(s.doc, s.language)
     elif s.mode == "basic" or s.briefing is None:
-        s.briefing = basic_briefing(s.doc, s.analysis, s.language)
+        s.briefing = basic_briefing(s.doc, s.analysis, s.language, s.role)
     else:
         b, doc = s.briefing, s.doc
         b.segments = build_segments(doc, b.sections, [], s.analysis if looks_like_agreement(doc) else None,
@@ -298,10 +309,10 @@ async def ask(request: Request):
             result = await run_in_threadpool(answer_question, text, s.doc, s.index, s.analysis, provider, s.language)
         except ProviderError as e:
             s.ai_down = str(e)
-            result = await run_in_threadpool(basic_answer, text, s.doc, s.index, s.analysis, s.language)
+            result = await run_in_threadpool(basic_answer, text, s.doc, s.index, s.analysis, s.language, s.role)
             result.notices[0] = _fallback_notice(str(e))  # replaces the generic basic-mode note
     if result is None:
-        result = await run_in_threadpool(basic_answer, text, s.doc, s.index, s.analysis, s.language)
+        result = await run_in_threadpool(basic_answer, text, s.doc, s.index, s.analysis, s.language, s.role)
     payload = json.loads(result.model_dump_json())
     s.qa_log.append({"question": text, "answer": payload, "latency_ms": int((time.time() - t0) * 1000)})
     return JSONResponse(payload)
@@ -309,6 +320,26 @@ async def ask(request: Request):
 
 LEGAL_VOCAB = ("clause, lock-in, deposit, forfeit, indemnity, lien, hypothecation, arbitration, jurisdiction, "
                "guarantor, instalment, EMI, prepayment, stipend, notice period, renewal, liquidated damages, rupees, lakh")
+
+
+async def walkthrough(request: Request):
+    """'Every clause': the whole document explained part by part, so nothing is skipped."""
+    from app.qa.walkthrough import build as build_walk
+    s = store.get(request.path_params["sid"])
+    if s is None:
+        return error(404, "This session has ended. Please upload the document again.")
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
+    lang = i18n.norm(body.get("language") or s.language)
+    use_ai = s.mode == "ai" and not s.ai_down
+    key = (lang, s.role, use_ai)
+    if key not in s.walk_cache:
+        provider = get_provider() if use_ai else None
+        s.walk_cache[key] = await run_in_threadpool(build_walk, s.doc, s.analysis, lang, s.role, provider)
+    w = s.walk_cache[key]
+    return JSONResponse({"briefing": json.loads(w.model_dump_json()), "language": lang})
 
 
 async def verbal(request: Request):
@@ -358,7 +389,7 @@ async def verbal(request: Request):
 async def transcribe(request: Request):
     provider = get_provider()
     if provider is None:
-        return error(503, "Voice input uses Whisper, which needs OPENAI_API_KEY. You can type your question instead.")
+        return error(503, "Server speech-to-text needs OPENAI_API_KEY or GROQ_API_KEY. The browser's recognition is used instead.")
     form = await request.form()
     f = form.get("audio")
     if f is None or not hasattr(f, "read"):
@@ -439,6 +470,7 @@ routes = [
     Route("/api/sessions/{sid}/role", set_role, methods=["POST"]),
     Route("/api/sessions/{sid}/language", set_language, methods=["POST"]),
     Route("/api/verbal", verbal, methods=["POST"]),
+    Route("/api/sessions/{sid}/walkthrough", walkthrough, methods=["POST"]),
     Route("/api/sessions/{sid}/quiz", features.quiz_start, methods=["POST"]),
     Route("/api/sessions/{sid}/calendar.ics", features.calendar),
     Route("/api/sessions/{sid}/compare", features.compare_versions, methods=["POST"]),

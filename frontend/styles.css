@@ -380,3 +380,15 @@ a.primary.disabled { opacity: .45; pointer-events: none; }
 
 .ocr-note { margin: 0.75rem 0 0; font-size: var(--step--1); color: var(--ink-2); max-width: 62ch; }
 .ocr-note.warn { color: var(--amber); border-left: 3px solid currentColor; padding-left: 0.6rem; }
+
+/* Short briefing / every clause */
+.player-views { display: inline-flex; gap: 0; margin: 0.35rem 0 0.15rem; border: 1px solid rgba(255,255,255,0.35); border-radius: 999px; overflow: hidden; }
+.view-btn { font: inherit; font-size: 0.82rem; font-weight: 700; color: inherit; background: transparent; border: 0; padding: 0.3rem 0.8rem; cursor: pointer; opacity: 0.75; }
+.view-btn[aria-pressed="true"] { background: rgba(255,255,255,0.18); opacity: 1; }
+.view-btn:focus-visible { outline: 3px solid var(--focus, #F2B33D); outline-offset: -3px; }
+/* Answers that understand: direct answer first, sums shown */
+.ans-lead { font-weight: 700; }
+.ans-general { font-style: italic; color: var(--ink-2); }
+.ans-general::after { content: attr(data-note); display: block; font-size: 0.78em; font-style: normal; opacity: 0.8; }
+.calc { display: inline-block; margin-left: 0.4rem; font-size: 0.85em; font-variant-numeric: tabular-nums; color: var(--ink-2);
+  border: 1px dashed currentColor; border-radius: 4px; padding: 0 0.35rem; }

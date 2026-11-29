@@ -26,7 +26,7 @@ from PIL import Image, ImageOps
 from app.config import settings
 
 ENGINES = ("auto", "tesseract", "openai", "off")
-CLOUD_WARNING = ("This scan or photo was read by OpenAI's vision model because Tesseract OCR isn't installed. "
+CLOUD_WARNING = ("This scan or photo was read by an AI vision model (OpenAI or Gemini) because Tesseract OCR isn't installed. "
                  "The image was sent as it is, so names and numbers on it were not masked.")
 
 
@@ -91,7 +91,7 @@ def engine() -> str | None:
     if want in ("auto", "openai"):
         from app.llm import get_provider
         p = get_provider()
-        if p is not None and hasattr(p, "read_image"):
+        if p is not None and hasattr(p, "read_image") and (not hasattr(p, "has") or p.has("vision")):
             return "openai"
     return None
 
@@ -115,8 +115,18 @@ def status() -> dict:
         "tesseract": bool(find_tesseract()),
         "languages": [x for x in tesseract_languages() if x in ("eng", "tam", "hin")],
         "cloud": eng == "openai",
+        "service": _vision_service() if eng == "openai" else None,
         "hint": None if eng else install_hint(),
     }
+
+
+def _vision_service() -> str:
+    from app.llm import get_provider
+    p = get_provider()
+    for x in getattr(p, "providers", []):
+        if x.vision:
+            return x.label
+    return "OpenAI"
 
 
 def _prepare(img: Image.Image) -> Image.Image:

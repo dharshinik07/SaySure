@@ -1,0 +1,92 @@
+"""'Every clause': a walk through the whole document so nothing is skipped.
+
+Each clause is explained in plain words, in order, with its risk (if any) right after it. Without AI the
+explanation is the clause's own sentences in plain language; with AI each clause gets a short plain summary
+whose numbers are checked against the clause (a summary that changes a number falls back to plain wording).
+"""
+from __future__ import annotations
+
+from typing import Optional
+
+from pydantic import BaseModel
+
+from app.analysis.context import clauses_context
+from app.llm.schema import strict_schema
+from app.models.schemas import IngestedDocument
+from app.privacy.speech import speakable
+from app.qa.briefing import Briefing, Segment
+from app.qa.understand import simplify, split_sentences
+from app.qa.verify import numbers_in_text
+
+
+class _Plain(BaseModel):
+    clause: str
+    plain: list[str]
+
+
+class _PlainBatch(BaseModel):
+    items: list[_Plain]
+
+
+WALK_PROMPT = """Explain each clause below in plain, everyday words, as a patient friend would, one clause at a time.
+For each clause give 1 to 3 short sentences: what it means for the person and anything they must do or could lose.
+Keep every amount, date, period and percentage exactly as written. Do not add facts, advice or opinions.
+Return items in the same order, one per clause, using the clause id exactly as labelled."""
+
+
+def _ai_plain(doc: IngestedDocument, provider, lang: str) -> dict[str, list[str]]:
+    from app import i18n
+    out: dict[str, list[str]] = {}
+    parts = [c for c in doc.clauses if c.text and c.clause_id != "signatures"]
+    for i in range(0, len(parts), 18):
+        batch = parts[i:i + 18]
+        raw = provider.complete_json(f"{WALK_PROMPT}\n{i18n.language_line(lang)}",
+                                     clauses_context(batch), strict_schema(_PlainBatch), "plain_clauses")
+        for item in _PlainBatch.model_validate(raw).items:
+            c = doc.clause(item.clause)
+            if c is None or not item.plain:
+                continue
+            if all(numbers_in_text(x, f"{c.title or ''} {c.text}") for x in item.plain):
+                out[c.clause_id] = [x.strip() for x in item.plain if x.strip()][:3]
+    return out
+
+
+def build(doc: IngestedDocument, analysis, lang: str = "en", role: Optional[str] = None, provider=None) -> Briefing:
+    from app import i18n
+    plain: dict[str, list[str]] = {}
+    if provider is not None:
+        try:
+            plain = _ai_plain(doc, provider, lang)
+        except Exception:  # AI failed: the plain-wording version still covers everything
+            plain = {}
+    flags = {f.clause: f for f in (analysis.flags if analysis else [])}
+    segs: list[Segment] = []
+    n_clauses = 0
+    for c in doc.clauses:
+        if c.clause_id == "signatures":
+            continue
+        heading = c.name if c.clause_id != "preamble" else i18n.heading("What this is", lang)
+        if c.title:
+            heading = f"{heading}: {c.title.title() if c.title.isupper() else c.title}"
+        if not c.text:  # a heading with its parts below it
+            continue
+        n_clauses += 1
+        lines = plain.get(c.clause_id) or [simplify(s, role) for s in split_sentences(c.text)]
+        for k, line in enumerate(lines):
+            say = i18n.t("according", lang, ref=c.ref if i18n.norm(lang) == "en" else i18n.ref(c, lang),
+                         text=line[:1].lower() + line[1:]) if k == 0 and c.label != "At" else line
+            segs.append(Segment(heading=heading, say=speakable(say), text=line, clause=c.clause_id, page=c.page_start,
+                                citation=c.citation))
+        f = flags.get(c.clause_id)
+        if f is not None and f.severity in ("red", "amber"):
+            why = i18n.reason(f.reason, lang)
+            segs.append(Segment(heading=heading, say=f"{i18n.severity(f.severity, lang)}: {why}", text=why,
+                                clause=c.clause_id, page=c.page_start, citation=c.citation, severity=f.severity))
+    intro = {"en": f"Here is every part of the document, {n_clauses} in all, in plain words. Say stop, or tap pause, any time.",
+             "ta": f"ஆவணத்தின் ஒவ்வொரு பகுதியும், மொத்தம் {n_clauses}, எளிய சொற்களில். எப்போது வேண்டுமானாலும் நிறுத்தலாம்.",
+             "hi": f"दस्तावेज़ का हर हिस्सा, कुल {n_clauses}, आसान शब्दों में। कभी भी रोक सकते हैं।"}[i18n.norm(lang)]
+    segs.insert(0, Segment(heading=i18n.heading("Overview", lang), say=intro, text=intro))
+    end = i18n.t("closing", lang)
+    segs.append(Segment(heading=i18n.heading("Your turn", lang), say=end, text=end))
+    return Briefing(segments=segs, sections=[], risks_spoken="", spoken=" ".join(s.say for s in segs), display_numbers=[],
+                    dropped_claims=0, verification=[])

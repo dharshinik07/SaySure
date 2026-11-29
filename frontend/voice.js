@@ -44,7 +44,7 @@
     hooks?.onStop?.();
   }
 
-  const useServer = () => serverTTS && window.SaySure?.state.aiConfigured && !window.SaySure?.state.aiDown;
+  const useServer = () => serverTTS && window.SaySure?.state.aiConfigured && window.SaySure?.state.caps?.tts !== false && !window.SaySure?.state.aiDown;
 
   async function fetchAudio(text, slow) {
     const res = await fetch("/api/tts", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text, slow }) });
@@ -195,6 +195,7 @@
     if (r.kind === "control") {
       if (r.action === "stop") { stop(); return; }
       if (r.action === "quiz") { ui.startQuiz?.(); return; }
+      if (r.action === "walkthrough") { ui.playEveryClause?.(); return; }
       if (r.action === "repeat") {
         if (lastSpoken.items) speakQueue([lastSpoken.items[lastSpoken.index]], { slow: r.slow || lastSpoken.slow });
         return;
@@ -391,7 +392,7 @@
     if (rec?.browser) { rec.browser.stop(); return; }
     if (rec) { stopListening(); return; }
     const st = window.SaySure?.state;
-    if (st?.aiConfigured && !st.aiDown) startListening();
+    if (st?.aiConfigured && st.caps?.asr !== false && !st.aiDown) startListening();
     else browserRecognition();
   });
   $("stop-speaking").addEventListener("click", stop);

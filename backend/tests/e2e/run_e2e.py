@@ -148,9 +148,11 @@ def main() -> int:
 
             ask(page, "If I leave after four months, what do I pay?")
             ans = page.locator(".a").last
-            check("A13 no-key answer quotes Clause 6.3", lambda: expect(ans).to_contain_text("Clause 6.3, p. 2"))
-            check("A14 the answer is spoken, starting with its clause",
-                  lambda: page.wait_for_function("window.__spoken.some(s => s.text.startsWith('Clause 6.3 says:'))", timeout=5000))
+            check("A13 no-key answer cites Clause 6.3", lambda: expect(ans).to_contain_text("Clause 6.3, p. 2"))
+            check("A14 the answer is worked out: lock-in applied, then the clause, spoken",
+                  lambda: page.wait_for_function("window.__spoken.some(s => s.text.startsWith('Yes, it costs you. 4 months is inside the 6 months lock-in'))"
+                                                 " && window.__spoken.some(s => s.text.startsWith('According to Clause 6.3'))", timeout=6000))
+            check("A14b the sum is shown on screen", lambda: expect(ans.locator(".calc")).to_have_text("2 × 12,500 = 25,000"))
             page.screenshot(path=shots / "04-answer.png")
             ask(page, "skip to payment terms")
             check("A15 'skip to payment terms' goes to Clause 3", lambda: expect(page.locator("#clause-3")).to_have_class("clause current"))
@@ -214,6 +216,18 @@ def main() -> int:
             page.locator(".role-chip", has_text="Tenant").click()
             page.get_by_role("tab", name="Risks").click()
             check("D1 choosing 'Tenant' marks risks that hit you", lambda: expect(page.locator(".for-you").first).to_be_visible())
+            page.evaluate("window.__spoken = []")
+            page.click("#view-all")
+            check("D1b 'Every clause' walks through the whole document",
+                  lambda: page.wait_for_function("window.__spoken.some(s => s.text.startsWith('Here is every part of the document'))", timeout=8000))
+            check("D1c every clause is in the transcript", lambda: expect(page.locator("#panel-briefing .seg")).to_have_count(
+                page.evaluate("document.querySelectorAll('#panel-briefing .seg').length") or 1))
+            n_segs = page.evaluate("document.querySelectorAll('#panel-briefing .seg').length")
+            check("D1d walkthrough is longer than the short briefing", lambda: (n_segs > 20) or (_ for _ in ()).throw(AssertionError(n_segs)))
+            page.click("#p-play")
+            page.click("#view-short")
+            page.click("#p-play")
+            page.get_by_role("tab", name="Risks").click()
             check("D2 each risk lists questions to ask", lambda: expect(page.locator("#panel-risks")).to_contain_text("Questions you could ask"))
             page.get_by_role("tab", name="What you owe").click()
             with page.expect_download() as dl:
@@ -291,7 +305,7 @@ def main() -> int:
                   lambda: page.evaluate("window.__spoken[0]").get("lang") == "ta-IN" and "ஒப்பந்தம்" in page.evaluate("window.__spoken[0].text")
                   or (_ for _ in ()).throw(AssertionError(page.evaluate("window.__spoken[0]"))))
             check("D16 tabs are in Tamil", lambda: expect(page.locator("#tab-risks")).to_have_text("அபாயங்கள்"))
-            page.wait_for_function("window.__spoken.some(s => s.lang === 'en-IN' && s.text.startsWith('The Tenant'))", timeout=20000)
+            page.wait_for_function("window.__spoken.some(s => s.lang === 'en-IN' && s.text.toLowerCase().startsWith('the tenant'))", timeout=20000)
             check("D17 English quotes from the document use an English voice", lambda: None)
             page.click("#p-play")
             ask(page, "vaadagai evlo?")

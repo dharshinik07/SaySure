@@ -44,7 +44,13 @@ def test_basic_answers_quote_the_right_clause(name, question, clause):
     r = ask(name, question)
     assert not r.not_found and r.sentences[0].clause == clause
     d, _, _ = load(name)
-    assert r.sentences[0].text in d.clause(clause).text  # verbatim: nothing invented
+    # Nothing invented: plain-language wording, but every number comes from the cited clause
+    # or from a sum that checks out.
+    from app.qa.verify import check_calculation, numbers_in_text
+    for sent in r.sentences:
+        calc = check_calculation(sent.calculation)
+        assert calc is not None, sent.calculation
+        assert numbers_in_text(sent.text, d.clause(sent.clause).text, tuple(calc)), sent.text
 
 
 @pytest.mark.parametrize("name,question", [

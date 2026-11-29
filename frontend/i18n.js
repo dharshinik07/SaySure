@@ -134,9 +134,16 @@
     "Recording. Speak normally; keep the phone between you.": ["பதிவாகிறது. இயல்பாகப் பேசுங்கள்; போனை இருவருக்கும் நடுவில் வையுங்கள்.", "रिकॉर्डिंग हो रही है। आम तरह से बोलिए; फ़ोन दोनों के बीच रखिए।"],
     "Live captions need Chrome or Edge, or an OpenAI key for recordings.": ["நேரடி வசனங்களுக்கு Chrome அல்லது Edge, அல்லது OpenAI key தேவை.", "लाइव कैप्शन के लिए Chrome या Edge, या OpenAI key चाहिए।"],
     "Nothing was heard yet. Try again closer to the speaker.": ["இன்னும் எதுவும் கேட்கவில்லை. பேசுபவருக்கு அருகில் மீண்டும் முயலுங்கள்.", "अभी तक कुछ सुनाई नहीं दिया। बोलने वाले के पास फिर कोशिश करें।"],
-    "Photos and scans are read by OpenAI here, so names and numbers on the image are not masked.":
+    "Photos and scans are read by an AI service here, so names and numbers on the image are not masked.":
       ["இங்கே புகைப்படங்களும் ஸ்கேன்களும் OpenAI மூலம் படிக்கப்படுகின்றன; படத்தில் உள்ள பெயர்கள், எண்கள் மறைக்கப்படாது.",
        "यहाँ फ़ोटो और स्कैन OpenAI पढ़ता है, इसलिए तस्वीर पर लिखे नाम और नंबर छिपाए नहीं जाते।"],
+    "Short briefing": ["சுருக்க விளக்கம்", "छोटी जानकारी"],
+    "Every clause": ["ஒவ்வொரு பிரிவும்", "हर क्लॉज़"],
+    "General meaning, not from your document": ["பொது அர்த்தம், உங்கள் ஆவணத்திலிருந்து அல்ல", "सामान्य अर्थ, आपके दस्तावेज़ से नहीं"],
+    "Worked out from the clause": ["பிரிவிலிருந்து கணக்கிடப்பட்டது", "क्लॉज़ से हिसाब लगाया गया"],
+    "Basic mode: answers are worked out from the agreement's own words, without AI. Tap a clause to see the exact text. Add a free Gemini or Groq key for fuller explanations.":
+      ["அடிப்படை முறை: AI இல்லாமல், ஒப்பந்தத்தின் சொந்த வார்த்தைகளிலிருந்து பதில்கள் கண்டறியப்படுகின்றன. சரியான உரையைப் பார்க்கப் பிரிவைத் தட்டுங்கள். முழு விளக்கத்திற்கு இலவச Gemini அல்லது Groq key சேர்க்கவும்.",
+       "बेसिक मोड: जवाब बिना AI के, अनुबंध के अपने शब्दों से निकाले जाते हैं। सही शब्द देखने के लिए क्लॉज़ पर टैप करें। पूरी व्याख्या के लिए मुफ़्त Gemini या Groq key जोड़ें।"],
     "Red": ["சிவப்பு", "लाल"], "Amber": ["மஞ்சள்", "पीला"], "Green": ["பச்சை", "हरा"],
   };
 

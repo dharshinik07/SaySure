@@ -50,17 +50,48 @@ SaySure says plainly when a document doesn't look like an agreement.
 **Never a dead end.** If OpenAI fails (quota, rate limit, network), SaySure switches to basic mode
 automatically and says why: briefings, answers, voice input and speech keep working.
 
-## Two modes, no secret keys needed
+## Understanding, with or without an AI key
 
-| | **Basic mode** (default, no keys) | **AI mode** (`OPENAI_API_KEY` set) |
+SaySure doesn't just read the agreement out. It works out what you asked and what the document means for you.
+
+**With no AI key (basic mode)** a built-in engine (`app/qa/understand.py`) recognises the kind of question and
+reasons over the document's own facts (every amount and what it is for, every period, due day, date and party):
+
+| You ask | SaySure answers |
+|---|---|
+| "If I leave after four months, what do I pay?" | **"Yes, it costs you. 4 months is inside the 6 months lock-in (Clause 6.2)."** Then Clause 6.3 in plain words, with the sum worked out (2 × 12,500 = **Rs. 25,000**), the notice you must give (6.1) and when the rest of the deposit comes back (4.2). |
+| "…after 8 months?" | "At 8 months, the early-leaving penalty does not apply to you." |
+| "Can the lender change the interest rate?" | "Yes, the agreement allows it, with these terms": 15 days' notice (2.2). |
+| "Can I prepay after 6 months?" | "Yes, you can, but it costs you. 6 months is inside the first 12 months": 4% charge (Clause 4). |
+| "What happens if I miss two instalments?" | Loan recalled (7), and what Section 5 (the guarantee) then means. |
+| "Summarise" / "Anything I should worry about?" | Parties, key amounts and periods; the risks ranked with plain reasons. |
+| "When is rent due?" / "kiraya kitna hai?" | "The rent of Rs. 12,500 is due by the 5th of every month." |
+| "Explain clause 6.3" / "What does hypothecation mean?" | The clause in plain words, why it matters, and what the legal term means (marked as a general meaning). |
+| "Can I keep a pet?" | "This agreement does not mention that." (It never guesses.) |
+
+Every sentence cites its clause; legal wording becomes plain ("shall" → "must", "forfeits" → "loses", the
+tenant → "you" once you pick your role); every sum is shown and re-checked; the exact text is one tap away.
+The briefing opens with **"In short: rent Rs. 12,500 a month, deposit Rs. 50,000, lock-in 6 months…"**, and
+**Every clause** (a button in the player, or say "explain every clause") walks through the whole document so
+nothing is skipped.
+
+**With an AI key** the model reads the **whole document** (very long ones: every relevant part plus what it
+refers to), connects clauses, applies them to your situation and may do arithmetic. Before anything is spoken:
+every cited clause must exist, every sum is recomputed in Python, every number must come from the cited clauses,
+your question or a checked sum, and a second model pass checks each claim against the cited text.
+
+**Which AI?** Any of these, tried in order with automatic failover (a used-up OpenAI quota moves on to the next):
+
+| `.env` | Service | Notes |
 |---|---|---|
-| Briefing and answers | The agreement's **own sentences**, picked by relevance and cited. Nothing is generated, so nothing can be invented | Plain-English explanations from OpenAI. Every claim cites a clause and is **verified** against it; unsupported claims are dropped |
-| Risk flags | Rule-based checks on clause text | Rules + AI reasoning, merged |
-| Voice input | Browser speech recognition (Chrome/Edge; `en-IN`, `ta-IN`, `hi-IN`) | OpenAI Whisper with a legal-vocabulary prompt and the chosen language |
-| Voice output | Browser voice | OpenAI text-to-speech (browser voice as fallback) |
+| `GEMINI_API_KEY` | Google Gemini | **Free tier**; chat and reading photos |
+| `GROQ_API_KEY` | Groq | **Free tier**; chat and Whisper speech-to-text |
+| `OPENAI_API_KEY` | OpenAI | chat, Whisper, voice, photos |
+| `OPENROUTER_API_KEY` + `OPENROUTER_MODEL` | OpenRouter | any model it hosts |
+| `OLLAMA_MODEL` | Ollama | local and offline, no key |
 
-Both modes share number read-back, mishearing fixes, navigation commands, interruption, obligations,
-privacy masking and temporary sessions.
+Each capability goes to a service that has it; the browser covers the rest (speech recognition and voice).
+`GET /api/health` lists the services, which one answered last, and any that are resting after an error.
 
 ## Run it (about 2 minutes)
 
@@ -122,13 +153,14 @@ and restart. Model names are configurable in `.env`.
 ```bash
 cd backend
 pip install -r requirements-dev.txt && playwright install chromium
-pytest                              # 175 unit + API tests (3 OCR tests skip without Tesseract)
-python -m tests.e2e.run_e2e         # 73 browser checks through the running app (both modes)
+pytest                              # 220 unit + API tests (3 OCR tests skip without Tesseract)
+python -m tests.e2e.run_e2e         # 77 browser checks through the running app (both modes)
 python scripts/eval_extraction.py   # risk-flag / extraction evaluation vs. gold labels
 ```
 
-AI-mode tests use a scripted stand-in for OpenAI (`tests/stub_provider.py`), so they run offline and
-check SaySure's own logic: grounding, verification, citations, UI and voice. It is never used by the app.
+AI-mode tests use a scripted stand-in (`tests/stub_provider.py`), so they run offline and check SaySure's own
+logic: grounding, verification, citations, UI and voice. Provider failover, JSON-mode fallback and model
+fallback are tested against a local fake OpenAI-compatible server (`tests/test_providers.py`).
 
 ## How it works
 
@@ -183,10 +215,12 @@ question  -> mishearing fixes -> navigation command? -> BM25 retrieval over clau
 
 ## Limitations (honest)
 
-- **AI mode wasn't run against the live OpenAI API while building** (no key or network in the build
-  environment). Requests follow OpenAI's documented Chat Completions (strict `json_schema`), Whisper
-  and speech endpoints. Run one real document after adding a key.
-- **Basic mode quotes legal wording.** It is accurate and cited, but not simplified.
+- **No AI service was called live while building** (no key or network in the build environment). Requests follow
+  the documented OpenAI-compatible APIs (Gemini and Groq included) and are tested against a fake server.
+  Run one real document after adding a key. Model names change; each service tries a short fallback list.
+- **Basic mode understands common question types** (money, periods, dates, leaving early, can/must, what-if,
+  summaries, risks, clause explanations, word meanings). Unusual questions fall back to the most relevant
+  sentences in plain words. Free-form reasoning needs an AI key.
 - **Tamil and Hindi wording needs a native speaker's review.** Fixed phrases are translated by hand; in basic
   mode quotes stay in the document's own language. Kannada (named in the blueprint) is not added yet.
   Browser speech in Tamil/Hindi depends on the device having those voices (Android and Edge usually do).

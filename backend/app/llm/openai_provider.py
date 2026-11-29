@@ -1,14 +1,20 @@
-"""OpenAI provider using only the Python standard library (no SDK needed).
+"""OpenAI-compatible providers using only the Python standard library (no SDKs).
 
-- Chat Completions with response_format=json_schema (strict) for extraction,
-  briefing, answers and verification.
-- Whisper (audio/transcriptions) for speech-to-text.
-- Audio speech endpoint for spoken replies.
-The API key comes from the OPENAI_API_KEY environment variable only.
+One class talks to any service with OpenAI's Chat Completions API: OpenAI itself, Google Gemini
+(free tier), Groq (free tier, also Whisper), OpenRouter and a local Ollama. `Failover` (in
+app.llm.__init__) tries them in order, so an exhausted OpenAI quota moves on to the next one.
+
+- complete_json: JSON-schema structured output; if a service or model rejects json_schema, it
+  retries in JSON mode with the schema in the prompt and checks the required keys itself.
+- transcribe / transcribe_timed: Whisper-compatible /audio/transcriptions (OpenAI, Groq).
+- speak: /audio/speech (OpenAI).
+- read_image: OCR through a vision-capable chat model (OpenAI, Gemini).
+Keys come from environment variables only.
 """
 from __future__ import annotations
 
 import json
+import re
 import urllib.error
 import urllib.request
 import uuid
@@ -18,86 +24,183 @@ from app.config import settings
 from app.llm.base import ProviderError
 
 
-class OpenAIProvider:
-    name = "openai"
+def _error(provider: str, kind: str, msg: str) -> ProviderError:
+    e = ProviderError(msg)
+    e.kind = kind          # quota | auth | model | schema | server | network | bad_output
+    e.provider = provider
+    return e
 
-    def __init__(self, api_key: str, base_url: str = settings.openai_base_url):
-        if not api_key:
-            raise ValueError("OPENAI_API_KEY is not set")
-        self._key = api_key
+
+def _loads_lenient(text: str) -> dict:
+    """Parse JSON that may be wrapped in ``` fences or have text around it."""
+    t = text.strip()
+    t = re.sub(r"^```(?:json)?\s*|\s*```$", "", t)
+    try:
+        return json.loads(t)
+    except json.JSONDecodeError:
+        a, b = t.find("{"), t.rfind("}")
+        if a >= 0 and b > a:
+            return json.loads(t[a:b + 1])
+        raise
+
+
+def _missing_keys(obj, schema: dict, defs: Optional[dict] = None, path: str = "") -> list[str]:
+    """Required keys missing anywhere in obj (used when the service doesn't enforce the schema)."""
+    defs = defs if defs is not None else schema.get("$defs", {})
+    if "$ref" in schema:
+        schema = defs.get(schema["$ref"].split("/")[-1], {})
+    if "anyOf" in schema:
+        options = [o for o in schema["anyOf"] if o.get("type") != "null"]
+        return [] if obj is None or not options else _missing_keys(obj, options[0], defs, path)
+    out = []
+    if schema.get("type") == "object" and isinstance(obj, dict):
+        for k in schema.get("required", []):
+            if k not in obj:
+                out.append(f"{path}{k}")
+            else:
+                out += _missing_keys(obj[k], schema.get("properties", {}).get(k, {}), defs, f"{path}{k}.")
+    elif schema.get("type") == "array" and isinstance(obj, list):
+        for i, item in enumerate(obj[:20]):
+            out += _missing_keys(item, schema.get("items", {}), defs, f"{path}{i}.")
+    elif schema.get("type") == "object" and not isinstance(obj, dict):
+        out.append(path.rstrip(".") or "(root)")
+    return out
+
+
+class OpenAICompatible:
+    def __init__(self, name: str, base_url: str, api_key: str, models: list[str], small_models: list[str],
+                 asr_model: Optional[str] = None, tts_model: Optional[str] = None, vision: bool = False,
+                 json_schema: bool = True, label: Optional[str] = None):
+        self.name = name
+        self.label = label or name
         self._base = base_url.rstrip("/")
+        self._key = api_key
+        self._models = [m for m in models if m]
+        self._small = [m for m in small_models if m] or self._models
+        self.asr_model = asr_model
+        self.tts_model = tts_model
+        self.vision = vision
+        self._json_schema = json_schema   # flips to False if the service rejects it
+        if not self._models:
+            raise ValueError(f"{name}: no model configured")
 
-    # -- HTTP helpers --------------------------------------------------------
+    # -- HTTP ----------------------------------------------------------------
     def _post(self, path: str, body: bytes, content_type: str) -> bytes:
-        req = urllib.request.Request(
-            f"{self._base}{path}", data=body, method="POST",
-            headers={"Authorization": f"Bearer {self._key}", "Content-Type": content_type},
-        )
+        headers = {"Content-Type": content_type}
+        if self._key:
+            headers["Authorization"] = f"Bearer {self._key}"
+        if self.name == "openrouter":
+            headers["X-Title"] = "SaySure"
+        req = urllib.request.Request(f"{self._base}{path}", data=body, method="POST", headers=headers)
         try:
             with urllib.request.urlopen(req, timeout=settings.request_timeout_s) as resp:
                 return resp.read()
         except urllib.error.HTTPError as e:
             detail = ""
             try:
-                detail = json.loads(e.read().decode()).get("error", {}).get("message", "")
+                raw = json.loads(e.read().decode())
+                err = raw[0].get("error", {}) if isinstance(raw, list) else raw.get("error", {})
+                detail = err.get("message", "") if isinstance(err, dict) else str(err)
             except Exception:
                 pass
-            if e.code == 401:
-                raise ProviderError("OpenAI rejected the API key. Check OPENAI_API_KEY.") from e
-            if e.code == 429:
-                raise ProviderError("OpenAI rate limit or quota reached. Try again shortly.") from e
-            raise ProviderError(f"OpenAI error {e.code}: {detail or e.reason}") from e
-        except (urllib.error.URLError, TimeoutError) as e:
-            raise ProviderError(f"Could not reach OpenAI: {getattr(e, 'reason', e)}") from e
+            low = detail.lower()
+            if e.code in (401, 403):
+                raise _error(self.name, "auth", f"{self.label} rejected the API key.") from e
+            if e.code == 429 or "quota" in low or "rate limit" in low:
+                raise _error(self.name, "quota", f"{self.label} rate limit or quota reached.") from e
+            if e.code == 404 or ("model" in low and ("not found" in low or "does not exist" in low or "decommission" in low)):
+                raise _error(self.name, "model", f"{self.label}: model not available ({detail or e.reason}).") from e
+            if e.code == 400 and ("response_format" in low or "json_schema" in low or "schema" in low):
+                raise _error(self.name, "schema", f"{self.label} does not accept this response format.") from e
+            if e.code >= 500:
+                raise _error(self.name, "server", f"{self.label} is having problems ({e.code}).") from e
+            raise _error(self.name, "bad_request", f"{self.label} error {e.code}: {detail or e.reason}") from e
+        except (urllib.error.URLError, TimeoutError, OSError) as e:
+            raise _error(self.name, "network", f"Could not reach {self.label}: {getattr(e, 'reason', e)}") from e
+
+    def _chat(self, messages: list, models: list[str], extra: dict) -> str:
+        last = None
+        for model in models:  # model names change; try the next one if a model is gone
+            payload = {"model": model, "temperature": 0, "messages": messages, **extra}
+            try:
+                raw = self._post("/chat/completions", json.dumps(payload).encode(), "application/json")
+            except ProviderError as e:
+                if getattr(e, "kind", "") == "model":
+                    last = e
+                    continue
+                raise
+            try:
+                msg = json.loads(raw)["choices"][0]["message"]
+            except (KeyError, IndexError, json.JSONDecodeError) as e:
+                raise _error(self.name, "bad_output", f"{self.label} returned an unexpected response.") from e
+            if msg.get("refusal"):
+                raise _error(self.name, "bad_output", f"The model declined: {msg['refusal']}")
+            if model != models[0]:  # remember the one that works
+                models.remove(model)
+                models.insert(0, model)
+            return msg.get("content") or ""
+        raise last or _error(self.name, "model", f"{self.label}: no model available.")
 
     # -- Provider interface --------------------------------------------------
-    def complete_json(self, system: str, user: str, schema: dict, schema_name: str,
-                      small: bool = False) -> dict:
-        payload = {
-            "model": settings.llm_small_model if small else settings.llm_model,
-            "temperature": 0,
-            "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
-            "response_format": {
-                "type": "json_schema",
-                "json_schema": {"name": schema_name, "strict": True, "schema": schema},
-            },
-        }
-        raw = self._post("/chat/completions", json.dumps(payload).encode(), "application/json")
-        try:
-            msg = json.loads(raw)["choices"][0]["message"]
-            if msg.get("refusal"):
-                raise ProviderError(f"The model declined: {msg['refusal']}")
-            return json.loads(msg["content"])
-        except (KeyError, IndexError, json.JSONDecodeError) as e:
-            raise ProviderError("OpenAI returned an unexpected response.") from e
+    def complete_json(self, system: str, user: str, schema: dict, schema_name: str, small: bool = False) -> dict:
+        models = self._small if small else self._models
+        messages = [{"role": "system", "content": system}, {"role": "user", "content": user}]
+        if self._json_schema:
+            try:
+                content = self._chat(messages, models, {"response_format": {
+                    "type": "json_schema", "json_schema": {"name": schema_name, "strict": True, "schema": schema}}})
+                out = _loads_lenient(content)
+                if not _missing_keys(out, schema):
+                    return out
+            except ProviderError as e:
+                if getattr(e, "kind", "") not in ("schema", "bad_request"):
+                    raise
+                self._json_schema = False
+            except json.JSONDecodeError:
+                pass
+        # JSON mode with the schema in the prompt, checked here
+        guide = (f"{system}\n\nReturn ONLY one JSON object, no prose, matching this JSON Schema exactly "
+                 f"(every property is required; use null where allowed):\n{json.dumps(schema)}")
+        msgs = [{"role": "system", "content": guide}, {"role": "user", "content": user}]
+        for attempt in range(2):
+            try:
+                content = self._chat(msgs, models, {"response_format": {"type": "json_object"}})
+            except ProviderError as e:
+                if getattr(e, "kind", "") not in ("schema", "bad_request"):
+                    raise
+                content = self._chat(msgs, models, {})
+            try:
+                out = _loads_lenient(content)
+            except json.JSONDecodeError:
+                out, missing = None, ["valid JSON"]
+            else:
+                missing = _missing_keys(out, schema)
+            if not missing:
+                return out
+            msgs = msgs + [{"role": "assistant", "content": content},
+                           {"role": "user", "content": f"That was missing: {', '.join(missing[:8])}. Return the full JSON object again."}]
+        raise _error(self.name, "bad_output", f"{self.label} did not return the expected structure.")
 
     def read_image(self, image: bytes, mime: str = "image/jpeg") -> str:
-        """OCR with the vision model: the exact text on the page, nothing added or fixed."""
+        """OCR with a vision model: the exact text on the page, nothing added or fixed."""
+        if not self.vision:
+            raise _error(self.name, "unsupported", f"{self.label} can't read images here.")
         from app.ingest.ocr import as_data_url
-        payload = {
-            "model": settings.llm_small_model,
-            "temperature": 0,
-            "messages": [
-                {"role": "system", "content": (
-                    "You transcribe photographed or scanned documents. Output only the text on the page, exactly as "
-                    "written: same words, numbers, clause numbering and line breaks, in the original language and script. "
-                    "Do not summarise, translate, correct or add anything. Write [unclear] for words you cannot read.")},
-                {"role": "user", "content": [
-                    {"type": "text", "text": "Transcribe this page."},
-                    {"type": "image_url", "image_url": {"url": as_data_url(image, mime), "detail": "high"}},
-                ]},
-            ],
-        }
-        raw = self._post("/chat/completions", json.dumps(payload).encode(), "application/json")
-        try:
-            msg = json.loads(raw)["choices"][0]["message"]
-            if msg.get("refusal"):
-                raise ProviderError(f"The model declined: {msg['refusal']}")
-            return (msg.get("content") or "").strip()
-        except (KeyError, IndexError, json.JSONDecodeError) as e:
-            raise ProviderError("OpenAI returned an unexpected response.") from e
+        messages = [
+            {"role": "system", "content": (
+                "You transcribe photographed or scanned documents. Output only the text on the page, exactly as "
+                "written: same words, numbers, clause numbering and line breaks, in the original language and script. "
+                "Do not summarise, translate, correct or add anything. Write [unclear] for words you cannot read.")},
+            {"role": "user", "content": [
+                {"type": "text", "text": "Transcribe this page."},
+                {"type": "image_url", "image_url": {"url": as_data_url(image, mime)}},
+            ]},
+        ]
+        return self._chat(messages, self._small, {}).strip()
 
     def _transcription(self, audio: bytes, filename: str, fields: dict) -> dict:
+        if not self.asr_model:
+            raise _error(self.name, "unsupported", f"{self.label} has no speech-to-text here.")
         boundary = uuid.uuid4().hex
         parts = []
         for k, v in fields.items():
@@ -112,20 +215,20 @@ class OpenAIProvider:
         try:
             return json.loads(raw)
         except json.JSONDecodeError as e:
-            raise ProviderError("Whisper returned an unexpected response.") from e
+            raise _error(self.name, "bad_output", "Speech-to-text returned an unexpected response.") from e
 
     def transcribe(self, audio: bytes, filename: str, prompt: Optional[str] = None, language: str = "en") -> str:
-        fields = {"model": settings.asr_model, "language": language, "response_format": "json"}
+        fields = {"model": self.asr_model, "language": language, "response_format": "json"}
         if prompt:
             fields["prompt"] = prompt
         try:
             return self._transcription(audio, filename, fields)["text"].strip()
         except KeyError as e:
-            raise ProviderError("Whisper returned an unexpected response.") from e
+            raise _error(self.name, "bad_output", "Speech-to-text returned an unexpected response.") from e
 
     def transcribe_timed(self, audio: bytes, filename: str, language: str = "en") -> list[tuple[float, str]]:
-        # whisper-1 returns segment timestamps with verbose_json
-        fields = {"model": "whisper-1", "language": language, "response_format": "verbose_json",
+        model = "whisper-1" if self.name == "openai" else self.asr_model
+        fields = {"model": model, "language": language, "response_format": "verbose_json",
                   "timestamp_granularities[]": ["segment"]}
         body = self._transcription(audio, filename, fields)
         segs = body.get("segments")
@@ -135,8 +238,16 @@ class OpenAIProvider:
         return [(float(x.get("start", 0)), str(x.get("text", "")).strip()) for x in segs if str(x.get("text", "")).strip()]
 
     def speak(self, text: str, slow: bool = False) -> tuple[bytes, str]:
-        payload = {
-            "model": settings.tts_model, "voice": settings.tts_voice, "input": text[:4000],
-            "response_format": "mp3", "speed": 0.8 if slow else 1.0,
-        }
+        if not self.tts_model:
+            raise _error(self.name, "unsupported", f"{self.label} has no text-to-speech here.")
+        payload = {"model": self.tts_model, "voice": settings.tts_voice, "input": text[:4000],
+                   "response_format": "mp3", "speed": 0.8 if slow else 1.0}
         return self._post("/audio/speech", json.dumps(payload).encode(), "application/json"), "audio/mpeg"
+
+
+def OpenAIProvider(api_key: str, base_url: str = settings.openai_base_url) -> OpenAICompatible:
+    """OpenAI itself (kept for compatibility with earlier code)."""
+    if not api_key:
+        raise ValueError("OPENAI_API_KEY is not set")
+    return OpenAICompatible("openai", base_url, api_key, [settings.llm_model], [settings.llm_small_model],
+                            asr_model=settings.asr_model, tts_model=settings.tts_model, vision=True, label="OpenAI")

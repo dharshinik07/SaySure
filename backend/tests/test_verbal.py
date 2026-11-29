@@ -79,7 +79,7 @@ def test_live_captions_flow_without_a_key(basic):
     a = basic.post(f"/api/sessions/{sid}/analyze", json={}).json()
     assert a["briefing"]["segments"][1]["say"].startswith("At 0:09, someone said:")
     ans = basic.post(f"/api/sessions/{sid}/ask", json={"text": "When will I get the deposit back?"}).json()
-    assert ans["sentences"][0]["clause"] == "0:25" and ans["spoken"].startswith("At 0:25, someone said:")
+    assert ans["sentences"][0]["clause"] == "0:25" and "At 0:25, someone said:" in ans["spoken"]
     assert "within 30 days" in ans["sentences"][0]["text"] and len(ans["sentences"]) == 1
     nav = basic.post(f"/api/sessions/{sid}/language", json={"language": "ta"}).json()
     assert nav["briefing"]["segments"][1]["say"].startswith("0:09 நேரத்தில் சொன்னது:")
