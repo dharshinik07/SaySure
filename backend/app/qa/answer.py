@@ -23,10 +23,16 @@ ESCALATE = "This is important. Consider speaking to a lawyer or a trusted adviso
 OCR_NOTE = "This document was read from a scan or photo, so please check the numbers on screen."
 
 
+class Clarify(BaseModel):
+    question: str
+    options: list[str]
+
+
 class _LLMAnswer(BaseModel):
     not_found: bool
     claims: list[Claim]
     follow_up: Optional[str]
+    clarify: Optional[Clarify] = None  # still required in the strict schema sent to OpenAI
 
 
 class CitedSentence(BaseModel):
@@ -47,6 +53,7 @@ class AnswerResult(BaseModel):
     escalate: bool = False
     notices: list[str] = Field(default_factory=list)
     follow_up: Optional[str] = None
+    clarify: Optional[Clarify] = None   # ambiguous question -> ask, with tappable options
     retrieved: list[str] = Field(default_factory=list)
     verification: list[dict] = Field(default_factory=list)
 
@@ -116,6 +123,10 @@ def answer_question(question: str, doc: IngestedDocument, index: ClauseIndex,
     out = _LLMAnswer.model_validate(raw)
     notices = [OCR_NOTE] if doc.used_ocr else []
     base = dict(question=question, retrieved=[c.clause_id for c in retrieved], notices=notices)
+
+    if out.clarify is not None and 2 <= len(out.clarify.options) and not out.claims:
+        c = Clarify(question=out.clarify.question.strip(), options=[o.strip() for o in out.clarify.options[:3]])
+        return AnswerResult(**base, kind="clarify", clarify=c, spoken=c.question)
 
     if out.not_found or not out.claims:
         return AnswerResult(**base, not_found=True, spoken=NOT_FOUND)

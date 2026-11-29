@@ -30,6 +30,7 @@ _ABBREV = {"rs", "mr", "ms", "mrs", "no", "dr", "ltd", "pvt", "st", "co", "inc",
 _MONEY = re.compile(r"(?:rs\.?|inr|₹)\s*\d[\d,]*", re.I)
 _PAY = re.compile(r"\b(pay|paid|rent|stipend|salary|instalment|installment|premium|fee|charge|deposit|lend|repay|interest)\w*", re.I)
 _DUTY = re.compile(r"\b(shall|must|agrees? to|is required to|will not|shall not)\b", re.I)
+_ENDS_FIRST = re.compile(r"\b(terminat\w*|notice|lock[- ]?in|vacate|recall)\b", re.I)
 _ENDS = re.compile(r"\b(terminat\w*|notice|lock[- ]?in|expir\w*|renew\w*|recall|leaves?|vacate|end this)\b", re.I)
 
 
@@ -76,6 +77,7 @@ def basic_answer(question: str, doc: IngestedDocument, index: ClauseIndex, analy
 
     top = scored[0][0]
     idf = index.idf
+    # Ambiguity needs no extra step here: when two sections match, both cited sentences are shown.
     wants_amount = bool(re.search(r"\b(how much|amount|cost|price|fee|charges?)\b", question, re.I))
     candidates: list[tuple[float, CitedSentence]] = []
     for score, c in scored[:4]:
@@ -136,7 +138,8 @@ def basic_briefing(doc: IngestedDocument, analysis: Analysis) -> Briefing:
         if intro:
             what = [_sent(pre, intro)]
     pay = _pick(doc, lambda s: bool(_MONEY.search(s) and _PAY.search(s)), 3, used)
-    ends = _pick(doc, lambda s: bool(_ENDS.search(s)), 2, used)
+    ends = _pick(doc, lambda s: bool(_ENDS_FIRST.search(s)), 2, used)       # notice, termination, lock-in first
+    ends += _pick(doc, lambda s: bool(_ENDS.search(s)), 2 - len(ends), used) if len(ends) < 2 else []
     must = _pick(doc, lambda s: bool(_DUTY.search(s)) and not _MONEY.search(s), 2, used)
 
     sections = [

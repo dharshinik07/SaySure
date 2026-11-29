@@ -63,6 +63,8 @@
 
     <!-- Main -->
     <section id="screen-main" class="screen" hidden>
+     <div class="main-grid">
+      <div class="doc-col">
       <div class="doc-head">
         <h1 id="doc-title"></h1>
         <p id="doc-sub" class="sub"></p>
@@ -80,38 +82,40 @@
       <div id="panel-risks" role="tabpanel" aria-labelledby="tab-risks" class="panel" hidden></div>
       <div id="panel-obligations" role="tabpanel" aria-labelledby="tab-obligations" class="panel" hidden></div>
       <div id="panel-clauses" role="tabpanel" aria-labelledby="tab-clauses" class="panel" hidden></div>
+      </div>
 
-      <section class="conversation" aria-labelledby="conv-title">
+      <aside class="conversation" aria-labelledby="conv-title">
         <h2 id="conv-title">Ask about it</h2>
         <p class="hint">Try “What happens if I leave after four months?”, “Skip to payment terms”, or “Read clause 6.3 slowly”.</p>
         <ol id="log" class="log" aria-live="polite"></ol>
-      </section>
+      <!-- Voice-first dock -->
+      <div id="dock" class="dock" hidden>
+        <div id="confirm" class="confirm" hidden>
+          <p id="confirm-text"></p>
+          <div class="confirm-actions">
+            <button id="confirm-yes" class="primary small">Yes, ask it</button>
+            <button id="confirm-edit" class="text-btn">Let me fix it</button>
+          </div>
+        </div>
+        <form id="ask-form" class="ask" autocomplete="off">
+          <label for="ask-input" class="visually-hidden">Type a question</label>
+          <input id="ask-input" type="text" placeholder="Type, or tap the mic and speak" enterkeyhint="send">
+          <button id="send" type="submit" class="send" aria-label="Send question">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h13M12 5l7 7-7 7" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          </button>
+        </form>
+        <button id="mic" class="mic" aria-label="Tap to speak" aria-pressed="false">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3" fill="currentColor"/><path d="M6 11a6 6 0 0 0 12 0M12 17v4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+          <span class="ring" aria-hidden="true"></span>
+        </button>
+        <button id="stop-speaking" class="stop" hidden>Stop speaking</button>
+        <p id="mic-status" class="mic-status" role="status" aria-live="polite"></p>
+      </div>
+
+      </aside>
+     </div>
     </section>
   </main>
-
-  <!-- Voice-first dock -->
-  <div id="dock" class="dock" hidden>
-    <div id="confirm" class="confirm" hidden>
-      <p id="confirm-text"></p>
-      <div class="confirm-actions">
-        <button id="confirm-yes" class="primary small">Yes, ask it</button>
-        <button id="confirm-edit" class="text-btn">Let me fix it</button>
-      </div>
-    </div>
-    <form id="ask-form" class="ask" autocomplete="off">
-      <label for="ask-input" class="visually-hidden">Type a question</label>
-      <input id="ask-input" type="text" placeholder="Type, or tap the mic and speak" enterkeyhint="send">
-      <button id="send" type="submit" class="send" aria-label="Send question">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h13M12 5l7 7-7 7" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
-      </button>
-    </form>
-    <button id="mic" class="mic" aria-label="Tap to speak" aria-pressed="false">
-      <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3" fill="currentColor"/><path d="M6 11a6 6 0 0 0 12 0M12 17v4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
-      <span class="ring" aria-hidden="true"></span>
-    </button>
-    <button id="stop-speaking" class="stop" hidden>Stop speaking</button>
-    <p id="mic-status" class="mic-status" role="status" aria-live="polite"></p>
-  </div>
 
   <dialog id="clause-dialog" aria-labelledby="clause-dialog-title">
     <form method="dialog" class="dialog-inner">

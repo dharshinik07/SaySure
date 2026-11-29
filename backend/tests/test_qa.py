@@ -201,3 +201,22 @@ def test_api_provider_error_is_reported(client):
     sid = _upload(client).json()["session_id"]
     r = client.post(f"/api/sessions/{sid}/analyze")
     assert r.status_code == 502 and "Scripted failure" in r.json()["error"]
+
+
+def test_ambiguous_question_asks_with_options(rental):
+    provider = ScriptedProvider({"cited_answer": {
+        "not_found": False, "claims": [], "follow_up": None,
+        "clarify": {"question": "Do you mean the security deposit or the maintenance charge?",
+                    "options": ["How much is the security deposit?", "How much is the maintenance charge?"]}}})
+    r = answer_question("How much is the deposit?", rental, ClauseIndex(rental), None, provider)
+    assert r.kind == "clarify" and r.spoken == "Do you mean the security deposit or the maintenance charge?"
+    assert r.clarify.options == ["How much is the security deposit?", "How much is the maintenance charge?"]
+    schema = provider.calls[0]["schema"]
+    assert "clarify" in schema["required"]           # strict mode: the model must always say yes/no to clarifying
+
+
+def test_clarify_needs_two_options(rental):
+    provider = ScriptedProvider({"cited_answer": {"not_found": True, "claims": [], "follow_up": None,
+                                                  "clarify": {"question": "Which?", "options": ["Only one"]}}})
+    r = answer_question("deposit?", rental, ClauseIndex(rental), None, provider)
+    assert r.kind == "answer" and r.not_found

@@ -30,7 +30,11 @@ Return JSON. Split the answer into claims: each claim is ONE short spoken senten
 - claims[].text: the sentence, without writing the clause number in it (SaySure adds "according to clause X").
 - claims[].source_clause: the clause id exactly as in the [Clause X | page N] labels.
 - not_found: true only if the provided clauses do not answer the question; then claims must be empty.
-- follow_up: one short optional question to offer more help, or null."""
+- follow_up: one short optional question to offer more help, or null.
+- clarify: ONLY if the question could clearly mean two or more different things in this agreement
+  (for example two different deposits or two different notice periods), ask instead of answering:
+  clarify.question is one short question, clarify.options are 2-3 short choices, each a complete
+  rephrased question the user could ask. Then claims must be empty and not_found false. Otherwise null."""
 
 BRIEFING_CONTRACT = """Write the first spoken briefing (about 60 seconds total) for this agreement.
 Sections, each with at most 2 claims (one short sentence each, one clause each):

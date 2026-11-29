@@ -30,6 +30,7 @@
     for (const id of ["screen-upload", "screen-review", "screen-main"]) $(id).hidden = id !== screen;
     $("dock").hidden = screen !== "screen-main";
     $("end-session").hidden = screen === "screen-upload";
+    document.body.classList.toggle("wide", screen === "screen-main");
     window.scrollTo({ top: 0 });
   }
 
@@ -292,6 +293,15 @@
       const r = await api(`/api/sessions/${state.sid}/ask`, {
         method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text }),
       });
+      if (r.kind === "clarify") {
+        // Ambiguous question: ask which one, with tappable choices
+        el.classList.remove("thinking");
+        el.innerHTML = `<p>${esc(r.clarify.question)}</p><div class="choices">${r.clarify.options
+          .map((o) => `<button type="button" class="choice">${esc(o)}</button>`).join("")}</div>`;
+        el.querySelectorAll(".choice").forEach((b) => b.addEventListener("click", () => ask(b.textContent)));
+        speak(r.spoken);
+        return;
+      }
       if (r.kind !== "answer") {
         // Navigation / control commands ("skip to payment terms", "go back", "stop")
         el.previousElementSibling.remove(); el.remove();

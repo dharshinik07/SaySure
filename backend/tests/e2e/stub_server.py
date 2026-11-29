@@ -13,6 +13,13 @@ from tests.test_analysis import _rental_extraction
 
 def answer(system, user, schema):
     q = user.rsplit("QUESTION:", 1)[-1].lower()
+    if "security deposit" in q:
+        return {"not_found": False, "follow_up": None, "clarify": None, "claims": [
+            {"text": "You have paid a refundable security deposit of Rs. 50,000.", "source_clause": "4.1"}]}
+    if "deposit" in q and "how much" in q:
+        return {"not_found": False, "claims": [], "follow_up": None, "clarify": {
+            "question": "Do you mean the security deposit, or what is deducted from it?",
+            "options": ["How much is the security deposit?", "What can be deducted from my deposit?"]}}
     if "leave" in q:
         return {"not_found": False, "follow_up": "Want me to explain the notice period too?", "claims": [
             {"text": "If you leave during the lock-in period, you forfeit two months' rent from the deposit.", "source_clause": "6.3"},

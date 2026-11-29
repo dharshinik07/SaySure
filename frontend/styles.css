@@ -181,3 +181,32 @@ dialog::backdrop { background: rgba(30, 42, 94, 0.45); }
 .mode { display: inline-block; font-size: var(--step--1); font-weight: 700; padding: 0.05rem 0.55rem; border-radius: 999px; margin-left: 0.4rem; vertical-align: 0.15em; }
 .mode.basic { background: var(--amber-bg); color: #8A5C00; }
 .mode.ai { background: var(--green-bg); color: var(--green); }
+
+/* Interaction polish */
+.tabs button { transition: color .15s, border-color .15s; }
+.tabs button:hover { color: var(--ink); }
+.sample, .primary, .cite, .stop, .send { transition: background-color .15s, border-color .15s, transform .1s; }
+.primary:active, .sample:active, .mic:active { transform: scale(0.98); }
+.mic { transition: background-color .15s, box-shadow .15s; }
+.mic:hover { background: #2B3A7A; }
+.log:empty::before { content: "Your questions and SaySure's answers appear here."; color: var(--ink-2); font-size: var(--step--1); }
+
+/* Desktop & large tablets: document on the left, conversation + mic on the right */
+@media (min-width: 1024px) {
+  body.wide .bar, body.wide .disclaimer, body.wide main { max-width: 78rem; }
+  body.wide main { padding-bottom: 1.5rem; }
+  .main-grid { display: grid; grid-template-columns: minmax(0, 1fr) 24rem; gap: 2.5rem; align-items: start; }
+  .conversation { position: sticky; top: 1rem; height: calc(100vh - 7.5rem); min-height: 26rem; display: flex; flex-direction: column;
+                  background: var(--sheet); border: 1px solid var(--rule); border-radius: 18px; padding: 1.1rem 1.1rem 0; }
+  .conversation h2 { margin-top: 0; }
+  .conversation .log { flex: 1; overflow-y: auto; align-content: start; padding-right: 0.25rem; }
+  .dock { position: static; max-width: none; margin: 0 -1.1rem; padding: 0.85rem 1.1rem 1rem; background: var(--sheet);
+          border-top: 1px solid var(--rule); border-radius: 0 0 18px 18px; }
+  .q { max-width: 92%; }
+  .a { max-width: 100%; background: #fff; }
+}
+
+/* Clarifying choices */
+.choices { display: grid; gap: 0.4rem; margin-top: 0.5rem; }
+.choice { text-align: left; background: #fff; border: 1.5px solid var(--ink); border-radius: 10px; padding: 0.5rem 0.75rem; font-weight: 700; cursor: pointer; transition: background-color .15s; }
+.choice:hover { background: #DCE3F4; }

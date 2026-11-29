@@ -175,6 +175,13 @@ def main() -> int:
             page.fill("#ask-input", "Can I keep a pet?")
             page.press("#ask-input", "Enter")
             check("B10 not-found answer", lambda: expect(page.locator(".a.notfound").last).to_contain_text("This agreement does not mention that."))
+            page.fill("#ask-input", "How much is the deposit?")
+            page.press("#ask-input", "Enter")
+            check("B10b ambiguous question asks which one, with choices",
+                  lambda: expect(page.get_by_role("button", name="How much is the security deposit?")).to_be_visible())
+            page.get_by_role("button", name="How much is the security deposit?").click()
+            check("B10c tapping a choice answers it with a citation",
+                  lambda: expect(page.locator(".a").last).to_contain_text("Clause 4.1, p. 2"))
             page.screenshot(path=shots / "09-answers-ai.png", full_page=False)
 
             # Voice: fake microphone -> Whisper (scripted) -> read-back -> confirm -> answer
