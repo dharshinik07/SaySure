@@ -50,6 +50,7 @@ _P: dict[str, dict[str, str]] = {
         "ta": "இது முக்கியமானது. ஒப்புக்கொள்வதற்கு முன் ஒரு வழக்கறிஞரிடமோ நம்பகமான ஆலோசகரிடமோ பேசுங்கள்.",
         "hi": "यह ज़रूरी है। सहमति देने से पहले किसी वकील या भरोसेमंद सलाहकार से बात करें।",
     },
+    "said_at": {"en": "At {id}, someone said:", "ta": "{id} நேரத்தில் சொன்னது:", "hi": "{id} पर कहा गया:"},
     "says": {"en": "{ref} says:", "ta": "{ref} சொல்வது:", "hi": "{ref} में लिखा है:"},
     "according": {"en": "According to {ref}, {text}", "ta": "{ref} படி, {text}", "hi": "{ref} के अनुसार, {text}"},
     "fill_gap": {"en": "Fill the gap, from {cite}", "ta": "காலி இடத்தை நிரப்புங்கள் ({cite})", "hi": "खाली जगह भरें ({cite})"},
@@ -140,7 +141,8 @@ ROLE_NAMES = {
 
 # Clause/section names in speech: "Clause 6.3" -> "பிரிவு 6.3" / "क्लॉज़ 6.3"
 LABELS = {"Clause": {"en": "Clause", "ta": "பிரிவு", "hi": "क्लॉज़"},
-          "Section": {"en": "Section", "ta": "பகுதி", "hi": "हिस्सा"}}
+          "Section": {"en": "Section", "ta": "பகுதி", "hi": "हिस्सा"},
+          "At": {"en": "At", "ta": "நேரம்", "hi": "समय"}}
 
 # Rule-based and personalised risk reasons (English source text -> translations)
 REASONS: dict[str, dict[str, str]] = {

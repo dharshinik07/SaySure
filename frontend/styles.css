@@ -363,3 +363,17 @@ a.primary.disabled { opacity: .45; pointer-events: none; }
 .lang-select { font: inherit; font-size: 0.95rem; color: var(--ink); background: transparent; border: 1px solid currentColor;
   border-radius: 6px; padding: 0.3rem 0.45rem; cursor: pointer; }
 .lang-select:focus-visible { outline: 3px solid var(--focus, #F2B33D); outline-offset: 2px; }
+
+/* G13 recorder */
+.record-row { display: flex; align-items: center; gap: 1rem; margin: 1rem 0 0.5rem; }
+.record-time { font-variant-numeric: tabular-nums; font-size: 1.25rem; font-weight: 700; color: var(--ink-2); }
+#record-dialog.recording .record-time { color: #B3261E; }
+#record-dialog.recording .record-time::before { content: ""; display: inline-block; width: 0.6rem; height: 0.6rem; border-radius: 50%;
+  background: #B3261E; margin-right: 0.45rem; vertical-align: 0.1rem; animation: rec-blink 1.2s steps(2) infinite; }
+@keyframes rec-blink { 50% { opacity: 0.2; } }
+@media (prefers-reduced-motion: reduce) { #record-dialog.recording .record-time::before { animation: none; } }
+.record-lines { list-style: none; padding: 0; margin: 0; max-height: 12rem; overflow-y: auto; font-size: var(--step--1); }
+.record-lines li { padding: 0.3rem 0; border-top: 1px solid var(--line, #d9d2c3); }
+.record-lines li b { font-variant-numeric: tabular-nums; margin-right: 0.5rem; color: var(--ink-2); font-weight: 700; }
+.record-lines li.interim { color: var(--ink-2); font-style: italic; }
+.kind-tag { font-size: 0.8em; border: 1px solid currentColor; border-radius: 4px; padding: 0 0.3rem; margin-left: 0.35rem; color: var(--ink-2); }

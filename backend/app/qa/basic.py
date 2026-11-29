@@ -70,7 +70,9 @@ def quote_parts(sentences: list[CitedSentence], lang: str = "en") -> list[str]:
     parts, last = [], None
     for s in sentences:
         text = speakable(re.sub(r"\s*[•▪●]\s*", " ", s.text).strip())  # bullets shown, not spoken; IDs never read aloud
-        parts.append(text if s.clause == last else f"{i18n.t('says', lang, ref=_ref(s, lang))} {text}")
+        lead = (i18n.t("said_at", lang, id=s.clause) if getattr(s, "label", None) == "At"
+                else i18n.t("says", lang, ref=_ref(s, lang)))
+        parts.append(text if s.clause == last else f"{lead} {text}")
         last = s.clause
     return parts
 
@@ -127,14 +129,20 @@ def basic_answer(question: str, doc: IngestedDocument, index: ClauseIndex, analy
             score_s = sum(2 * idf.get(t, 0) for t in own & st) + sum(idf.get(t, 0) for t in (q - own) & st)
             if wants_amount and _MONEY.search(s):
                 score_s += 2  # "how much is rent?" -> the sentence with the amount
+            if c.label == "At" and s.rstrip().endswith("?"):
+                score_s *= 0.3  # in a recorded call, the reply answers; the question that prompted it doesn't
             if score_s > best_score:
                 best, best_score = s, score_s
         if best is None and title_hit:
             best, best_score = split_sentences(c.text)[0], 0.1
+        if best and c.label == "At" and len(c.text) <= 400:
+            best = c.text  # a line said in a call is short: quote all of it, the promise is often in the second half
         if best:
             candidates.append((best_score + score * 0.1, _sent(c, best)))
     candidates.sort(key=lambda x: -x[0])
     picked = [s for _, s in candidates[:2]]
+    if len(picked) > 1 and picked[0].label == "At":  # a recording: quote replies, not the question that prompted them
+        picked = [x for x in picked if not x.text.rstrip().endswith("?")] or picked[:1]
     if not picked:
         return AnswerResult(**base, not_found=True, spoken=not_found_text(doc, lang))
 

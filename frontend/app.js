@@ -24,7 +24,9 @@
   const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const clauseById = (id) => state.doc?.clauses.find((c) => c.clause_id === id);
   const labelOf = (id) => clauseById(id)?.label || "Clause";
-  const citeLabel = (id, page) => (id === "preamble" ? `Opening, p. ${page}` : `${labelOf(id)} ${id}, p. ${page}`);
+  const isTalk = () => state.doc?.clauses?.[0]?.label === "At";  // G13 recorded conversation
+  const citeLabel = (id, page) => (id === "preamble" ? `Opening, p. ${page}` : labelOf(id) === "At" ? `${L("At")} ${id}`
+                                   : `${labelOf(id)} ${id}, p. ${page}`);
   const citeChip = (id, page) =>
     `<button type="button" class="cite" data-clause="${esc(id)}" aria-label="Open ${esc(citeLabel(id, page))}">${esc(citeLabel(id, page))}</button>`;
   const nameOf = (c) => (c.clause_id === "preamble" ? "Opening" : `${c.label || "Clause"} ${c.clause_id}`);
@@ -74,7 +76,7 @@
   }
 
   // A file, pasted text ({text}) or a link ({url}) all go through the same reading flow
-  async function submitSource(fd, label) {
+  async function submitSource(fd, label, endpoint = "/api/documents") {
     window.Voice?.unlock(); // this tap allows the briefing to play by itself
     resetSteps();
     $("reading-file").textContent = label;
@@ -84,13 +86,15 @@
     show("screen-reading");
     step("read", "active");
     try {
-      const data = await api("/api/documents", { method: "POST", body: fd });
+      const data = await api(endpoint, { method: "POST", body: fd });
       Object.assign(state, { sid: data.session_id, doc: data, analysis: data.analysis, aiConfigured: data.ai_configured, aiDown: false });
       const sections = data.clauses.filter((c) => !["preamble", "signatures"].includes(c.clause_id));
       const isSections = sections.length && sections.every((c) => c.label === "Section");
-      step("read", "done", `Read ${data.page_count} page${data.page_count === 1 ? "" : "s"}${data.used_ocr ? " (from a scan)" : ""}`);
+      const isTalk = Array.isArray(data.promises);
+      step("read", "done", isTalk ? `Wrote down ${data.clauses.length} thing${data.clauses.length === 1 ? "" : "s"} said, with times`
+                                  : `Read ${data.page_count} page${data.page_count === 1 ? "" : "s"}${data.used_ocr ? " (from a scan)" : ""}`);
       await sleep(250);
-      step("split", "done", isSections ? `Split into ${sections.length} sections by its headings` : `Found ${sections.length} numbered clauses`);
+      step("split", "done", isTalk ? `Found ${data.promises.length} promise${data.promises.length === 1 ? "" : "s"} about money, dates or actions` : isSections ? `Split into ${sections.length} sections by its headings` : `Found ${sections.length} numbered clauses`);
       await sleep(250);
       const n = data.analysis.flags.filter((f) => f.severity !== "green").length;
       step("risks", "done", n ? `${n} clause${n === 1 ? "" : "s"} worth a closer look` : "No risky clauses flagged");
@@ -106,11 +110,13 @@
       renderMain();
       show("screen-main");
       startBriefing(0);
+      return true;
     } catch (e) {
       $("reading-title").textContent = "We couldn't read that";
       setStatus($("reading-status"), e.message, true);
       $("reading-back").hidden = false;
       document.querySelectorAll('[data-state="active"]').forEach((li) => (li.dataset.state = "failed"));
+      return false;
     } finally {
       $("file").value = "";
       $("camera").value = "";
@@ -143,6 +149,116 @@
     submitSource(fd, url);
   });
 
+  // ---------- G13: record a spoken agreement (with everyone's consent) ----------
+  // With an OpenAI key the audio goes to Whisper for timestamps; live captions from the browser's own
+  // recognition are shown while recording and are used instead when there is no key or Whisper fails.
+  const rec = { on: false, t0: 0, timer: null, lines: [], interim: null, recog: null, media: null, chunks: [], stream: null };
+  const fmt = (sec) => `${Math.floor(sec / 60)}:${String(Math.floor(sec % 60)).padStart(2, "0")}`;
+
+  function drawLines() {
+    const rows = rec.lines.map((l) => `<li><b>${fmt(l.start)}</b>${esc(l.text)}</li>`);
+    if (rec.interim) rows.push(`<li class="interim"><b>${fmt(rec.interim.start)}</b>${esc(rec.interim.text)}</li>`);
+    $("record-lines").innerHTML = rows.join("");
+    $("record-lines").scrollTop = $("record-lines").scrollHeight;
+  }
+
+  function startCaptions() {
+    const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SR) return false;
+    const r = new SR();
+    r.lang = window.Lang?.speech || "en-IN"; r.continuous = true; r.interimResults = true;
+    let started = null;
+    r.onresult = (e) => {
+      const now = (Date.now() - rec.t0) / 1000;
+      for (let i = e.resultIndex; i < e.results.length; i++) {
+        const text = e.results[i][0].transcript.trim();
+        if (started === null) started = now;
+        if (e.results[i].isFinal) {
+          if (text) rec.lines.push({ start: started, text });
+          started = null; rec.interim = null;
+        } else rec.interim = { start: started, text };
+      }
+      drawLines();
+    };
+    r.onend = () => { if (rec.on) try { r.start(); } catch { /* already running */ } };  // Chrome stops on long silence
+    r.onerror = (e) => { if (e.error === "not-allowed") setStatus($("record-status"), "Microphone permission was denied. Allow it in your browser settings, or type instead.", true); };
+    try { r.start(); } catch { return false; }
+    rec.recog = r;
+    return true;
+  }
+
+  async function startRecording() {
+    Object.assign(rec, { on: true, t0: Date.now(), lines: [], interim: null, chunks: [], media: null });
+    $("record-lines").innerHTML = "";
+    let health = {};
+    try { health = await (await fetch("/api/health")).json(); } catch { /* offline */ }
+    if (health.ai_configured && window.MediaRecorder && navigator.mediaDevices) {
+      try {
+        rec.stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
+        rec.media = new MediaRecorder(rec.stream);
+        rec.media.ondataavailable = (e) => e.data.size && rec.chunks.push(e.data);
+        rec.media.start(1000);
+      } catch { rec.media = null; }
+    }
+    const captions = startCaptions();
+    if (!rec.media && !captions) {
+      rec.on = false;
+      setStatus($("record-status"), L("Live captions need Chrome or Edge, or an OpenAI key for recordings."), true);
+      return;
+    }
+    $("record-dialog").classList.add("recording");
+    $("record-start").textContent = L("Stop and explain");
+    $("record-consent").disabled = true;
+    setStatus($("record-status"), L("Recording. Speak normally; keep the phone between you."));
+    rec.timer = setInterval(() => { $("record-time").textContent = fmt((Date.now() - rec.t0) / 1000); }, 500);
+  }
+
+  function endRecording() {
+    rec.on = false;
+    clearInterval(rec.timer);
+    try { rec.recog?.stop(); } catch { /* ignore */ }
+    rec.stream?.getTracks().forEach((t) => t.stop());
+    $("record-dialog").classList.remove("recording");
+    $("record-start").textContent = L("Start recording");
+    $("record-consent").disabled = false;
+  }
+
+  async function stopRecording() {
+    const media = rec.media;
+    const stopped = media && media.state !== "inactive" ? new Promise((r) => { media.onstop = r; }) : Promise.resolve();
+    if (media && media.state !== "inactive") media.stop();
+    endRecording();
+    await stopped;
+    if (rec.interim?.text) rec.lines.push(rec.interim);
+    const fd = new FormData();
+    fd.append("consent", "all");
+    fd.append("language", lang());
+    const captions = () => fd.set("utterances", JSON.stringify(rec.lines));
+    if (rec.chunks.length) fd.append("audio", new Blob(rec.chunks, { type: media.mimeType }), "conversation.webm");
+    else if (rec.lines.length) captions();
+    else { setStatus($("record-status"), L("Nothing was heard yet. Try again closer to the speaker."), true); return; }
+    $("record-dialog").close();
+    // Whisper unavailable (quota, network): fall back to the live captions taken during the call
+    const before = fd.get("audio");
+    const ok = await submitSource(fd, L("Recorded conversation"), "/api/verbal");
+    if (ok === false && before && rec.lines.length) {
+      fd.delete("audio"); captions();
+      await submitSource(fd, L("Recorded conversation"), "/api/verbal");
+    }
+  }
+
+  $("open-record").addEventListener("click", () => {
+    $("record-consent").checked = false;
+    $("record-start").disabled = true;
+    $("record-time").textContent = "0:00";
+    $("record-lines").innerHTML = "";
+    setStatus($("record-status"), "");
+    $("record-dialog").showModal();
+  });
+  $("record-consent").addEventListener("change", (e) => { $("record-start").disabled = !e.target.checked; });
+  $("record-start").addEventListener("click", () => (rec.on ? stopRecording() : startRecording()));
+  $("record-dialog").addEventListener("close", () => { if (rec.on) { rec.media?.stop(); endRecording(); } });
+
   $("reading-back").addEventListener("click", () => show("screen-upload"));
 
   document.querySelectorAll("[data-sample]").forEach((b) => b.addEventListener("click", async () => {
@@ -169,15 +285,17 @@
   function renderMain() {
     const d = state.doc;
     const type = state.analysis.document_type;
-    $("doc-title").innerHTML = `${esc(L(TYPE_NAMES[type] || "Document"))}<span class="mode ${state.mode}">${L(state.mode === "ai" ? "AI explanations" : "Basic mode")}</span>`;
-    $("doc-sub").textContent = `${d.filename}, ${d.page_count} ${L(d.page_count === 1 ? "page" : "pages")}`;
+    $("doc-title").innerHTML = `${esc(L(isTalk() ? "Recorded conversation" : TYPE_NAMES[type] || "Document"))}<span class="mode ${state.mode}">${L(state.mode === "ai" ? "AI explanations" : "Basic mode")}</span>`;
+    $("doc-sub").textContent = isTalk() ? `${d.clauses.length} ${L("lines, with times")}`
+                                         : `${d.filename}, ${d.page_count} ${L(d.page_count === 1 ? "page" : "pages")}`;
+    $("open-compare").hidden = isTalk();  // comparing versions is for written agreements
     $("log").dataset.empty = L("Your questions and SaySure's answers appear here.");
     $("main-notice").hidden = !state.notice;
     $("main-notice").textContent = L(state.notice || "");
     $("doc-warnings").innerHTML = d.warnings.map((w) => `<li>${esc(w)}</li>`).join("");
     const parts = d.clauses.filter((c) => !["preamble", "signatures"].includes(c.clause_id));
     const unit = parts.length && parts[0].label === "Section" ? "sections" : "clauses";
-    $("read-summary").textContent = `What we read: ${d.page_count} page${d.page_count === 1 ? "" : "s"}, ${parts.length} ${unit}. Check the text`;
+    $("read-summary").textContent = isTalk() ? `${L("What we heard")}: ${parts.length} ${L("lines, with times")}` : `What we read: ${d.page_count} page${d.page_count === 1 ? "" : "s"}, ${parts.length} ${unit}. Check the text`;
     $("read-outline").innerHTML = d.clauses.map((c) =>
       `<li><b>${esc(nameOf(c))}</b> ${esc(c.title || "")} <span class="outline-text">${esc((c.text || "").slice(0, 160))}${c.text.length > 160 ? "…" : ""}</span> <span class="sub">(p. ${c.page_start})</span></li>`
     ).join("");

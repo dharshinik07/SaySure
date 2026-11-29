@@ -214,7 +214,7 @@ async def save_session(request: Request):
         "doc": json.loads(s.doc.model_dump_json()),
         "base_analysis": json.loads((s.base_analysis or s.analysis).model_dump_json()),
         "briefing": json.loads(s.briefing.model_dump_json()) if s.briefing else None,
-        "mode": s.mode, "role": s.role, "language": s.language, "saved_at": __import__("time").time(),
+        "mode": s.mode, "role": s.role, "language": s.language, "verbal": s.verbal, "saved_at": __import__("time").time(),
     }
     doc_id, key, expires = await run_in_threadpool(storage.save, payload)
     return JSONResponse({"saved_id": doc_id, "key": key, "expires": expires, "name": s.doc.filename,
@@ -235,6 +235,7 @@ async def open_saved(request: Request):
     base = Analysis.model_validate(data["base_analysis"])
     s = store.create(doc, base)
     s.base_analysis, s.mode, s.language = base, data.get("mode", "basic"), data.get("language", "en")
+    s.verbal = bool(data.get("verbal"))
     s.briefing = Briefing.model_validate(data["briefing"]) if data.get("briefing") else None
     from app.main import _doc_payload, analysis_payload, apply_role
     apply_role(s, data.get("role"))

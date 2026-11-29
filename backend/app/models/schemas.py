@@ -56,6 +56,8 @@ class Clause(BaseModel):
             return f"Opening section, page {self.page_start}"
         if self.clause_id == "signatures":
             return f"Signatures, page {self.page_start}"
+        if self.label == "At":  # G13: a line in a recorded conversation
+            return f"At {self.clause_id} in the recording"
         return f"{self.label} {self.clause_id}, page {self.page_start}"
 
 

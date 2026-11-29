@@ -30,6 +30,13 @@ class ScriptedProvider:
         r = self.responses[schema_name]
         return r(system, user, schema) if callable(r) else r
 
+    def transcribe_timed(self, audio: bytes, filename: str, language: str = "en"):
+        self.calls.append({"schema_name": "transcribe_timed", "bytes": len(audio), "language": language})
+        if self.fail:
+            from app.llm.base import ProviderError
+            raise ProviderError("OpenAI rate limit or quota reached")
+        return getattr(self, "timed", None) or [(0.0, self.transcript)]
+
     def transcribe(self, audio: bytes, filename: str, prompt: Optional[str] = None, language: str = "en") -> str:
         self.calls.append({"schema_name": "transcribe", "bytes": len(audio), "language": language, "prompt": prompt})
         return self.transcript

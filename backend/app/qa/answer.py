@@ -108,6 +108,12 @@ def speak_sentences(sentences: list[CitedSentence], doc: IngestedDocument, lang:
 def say_parts(sentences: list[CitedSentence], doc: IngestedDocument, lang: str = "en") -> list[str]:
     """One spoken line per sentence; the first sentence from each clause names it."""
     from app import i18n
+    if any(doc.clause(s.clause) and doc.clause(s.clause).label == "At" for s in sentences):  # G13 recording
+        out, last = [], None
+        for s in sentences:
+            out.append(s.text if s.clause == last else f"{i18n.t('said_at', lang, id=s.clause)} {s.text}")
+            last = s.clause
+        return out
     if i18n.norm(lang) != "en":
         out, last = [], None
         for s in sentences:

@@ -31,6 +31,7 @@ class Session:
     quiz: Optional[list] = None
     quiz_results: list[dict] = field(default_factory=list)
     language: str = "en"
+    verbal: bool = False                                  # G13: a recorded conversation, not a document
     last_used: float = field(default_factory=time.time)
 
 

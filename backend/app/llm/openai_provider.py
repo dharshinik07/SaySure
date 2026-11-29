@@ -71,14 +71,12 @@ class OpenAIProvider:
         except (KeyError, IndexError, json.JSONDecodeError) as e:
             raise ProviderError("OpenAI returned an unexpected response.") from e
 
-    def transcribe(self, audio: bytes, filename: str, prompt: Optional[str] = None, language: str = "en") -> str:
+    def _transcription(self, audio: bytes, filename: str, fields: dict) -> dict:
         boundary = uuid.uuid4().hex
-        fields = {"model": settings.asr_model, "language": language, "response_format": "json"}
-        if prompt:
-            fields["prompt"] = prompt
         parts = []
         for k, v in fields.items():
-            parts.append(f'--{boundary}\r\nContent-Disposition: form-data; name="{k}"\r\n\r\n{v}\r\n'.encode())
+            for item in (v if isinstance(v, list) else [v]):
+                parts.append(f'--{boundary}\r\nContent-Disposition: form-data; name="{k}"\r\n\r\n{item}\r\n'.encode())
         parts.append(
             f'--{boundary}\r\nContent-Disposition: form-data; name="file"; filename="{filename}"\r\n'
             f"Content-Type: application/octet-stream\r\n\r\n".encode() + audio + b"\r\n"
@@ -86,9 +84,29 @@ class OpenAIProvider:
         parts.append(f"--{boundary}--\r\n".encode())
         raw = self._post("/audio/transcriptions", b"".join(parts), f"multipart/form-data; boundary={boundary}")
         try:
-            return json.loads(raw)["text"].strip()
-        except (KeyError, json.JSONDecodeError) as e:
+            return json.loads(raw)
+        except json.JSONDecodeError as e:
             raise ProviderError("Whisper returned an unexpected response.") from e
+
+    def transcribe(self, audio: bytes, filename: str, prompt: Optional[str] = None, language: str = "en") -> str:
+        fields = {"model": settings.asr_model, "language": language, "response_format": "json"}
+        if prompt:
+            fields["prompt"] = prompt
+        try:
+            return self._transcription(audio, filename, fields)["text"].strip()
+        except KeyError as e:
+            raise ProviderError("Whisper returned an unexpected response.") from e
+
+    def transcribe_timed(self, audio: bytes, filename: str, language: str = "en") -> list[tuple[float, str]]:
+        # whisper-1 returns segment timestamps with verbose_json
+        fields = {"model": "whisper-1", "language": language, "response_format": "verbose_json",
+                  "timestamp_granularities[]": ["segment"]}
+        body = self._transcription(audio, filename, fields)
+        segs = body.get("segments")
+        if not segs:
+            text = (body.get("text") or "").strip()
+            return [(0.0, text)] if text else []
+        return [(float(x.get("start", 0)), str(x.get("text", "")).strip()) for x in segs if str(x.get("text", "")).strip()]
 
     def speak(self, text: str, slow: bool = False) -> tuple[bytes, str]:
         payload = {

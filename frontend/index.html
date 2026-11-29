@@ -46,6 +46,7 @@
         <label class="alt-btn"><input id="camera" type="file" accept="image/*" capture="environment">Take a photo</label>
         <button type="button" class="alt-btn" id="show-paste" aria-expanded="false">Paste text</button>
         <button type="button" class="alt-btn" id="show-link" aria-expanded="false">Use a link</button>
+        <button type="button" class="alt-btn" id="open-record">Record a conversation</button>
       </div>
       <form id="paste-form" class="alt-form" hidden>
         <label for="paste-text" class="visually-hidden">Paste the agreement or terms</label>
@@ -228,6 +229,22 @@
         <li><b>National Consumer Helpline</b><a href="tel:1915" class="help-num">1915</a><span>Complaints about insurance, banking, telecom, e-commerce and app terms (also 1800-11-4000).</span></li>
       </ul>
       <div class="actions"><button value="close" class="primary small">Close</button></div>
+    </form>
+  </dialog>
+
+  <!-- G13: a spoken agreement, recorded with everyone's consent -->
+  <dialog id="record-dialog" aria-labelledby="record-title">
+    <form method="dialog" class="dialog-inner">
+      <h2 id="record-title">Record a spoken agreement</h2>
+      <p class="sub">For a call or a talk with a landlord, employer or lender. SaySure writes down what was said, with the time, and picks out what was promised. Recording someone without telling them is unfair and can be illegal, so tell everyone first.</p>
+      <label class="consent"><input type="checkbox" id="record-consent"> Everyone in this conversation knows it is being recorded and has agreed</label>
+      <div class="record-row">
+        <button type="button" id="record-start" class="primary small" disabled>Start recording</button>
+        <span id="record-time" class="record-time" aria-live="off">0:00</span>
+      </div>
+      <ol id="record-lines" class="record-lines" aria-live="polite"></ol>
+      <p id="record-status" class="status" role="status"></p>
+      <div class="actions"><button value="close" class="text-btn" id="record-cancel">Cancel</button></div>
     </form>
   </dialog>
 

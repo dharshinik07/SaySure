@@ -31,6 +31,7 @@ from app import features
 from app.sessions import store
 from app.voice.commands import parse_command
 from app.voice.normalize import normalize_transcript
+from app.verbal import Utterance, build_document, promises, verbal_briefing
 from app.voice.numbers import readback
 from app import i18n
 
@@ -139,7 +140,9 @@ def _fallback_notice(reason: str) -> str:
 def rebuild_briefing(s):
     """Re-make the briefing after the risks change (role chosen). AI wording is kept;
     only the 'Things to watch' part is rebuilt, so no new model call is needed."""
-    if s.mode == "basic" or s.briefing is None:
+    if s.verbal:  # G13: always the exact words said, with times
+        s.briefing = verbal_briefing(s.doc, s.language)
+    elif s.mode == "basic" or s.briefing is None:
         s.briefing = basic_briefing(s.doc, s.analysis, s.language)
     else:
         b, doc = s.briefing, s.doc
@@ -192,6 +195,11 @@ async def analyze(request: Request):
         return error(404, "This session has ended. Please upload the document again.")
     await _read_language(request, s)
     provider = get_provider()
+    if s.verbal:  # a recording: quote what was said; answers still use AI when it is available
+        s.mode = "ai" if provider is not None and not s.ai_down else "basic"
+        s.base_analysis = s.base_analysis or s.analysis
+        rebuild_briefing(s)
+        return JSONResponse(analysis_payload(s, None))
     if provider is None:  # Basic mode: real, grounded output from the agreement's own sentences
         return JSONResponse(await run_in_threadpool(_basic_payload, s, BASIC_NOTE))
     try:
@@ -215,7 +223,7 @@ async def set_language(request: Request):
     body = await request.json()
     s.language = i18n.norm(body.get("language"))
     provider = get_provider()
-    if s.mode == "ai" and provider is not None and not s.ai_down:
+    if s.mode == "ai" and provider is not None and not s.ai_down and not s.verbal:
         try:
             s.briefing = await run_in_threadpool(make_briefing, s.doc, s.base_analysis or s.analysis, provider, s.language)
         except ProviderError as e:
@@ -301,6 +309,50 @@ LEGAL_VOCAB = ("clause, lock-in, deposit, forfeit, indemnity, lien, hypothecatio
                "guarantor, instalment, EMI, prepayment, stipend, notice period, renewal, liquidated damages, rupees, lakh")
 
 
+async def verbal(request: Request):
+    """G13: a conversation recorded with everyone's consent -> transcript with times -> a session.
+
+    Either the audio (transcribed by Whisper with timestamps) or, without an API key, the lines the
+    browser's own speech recognition heard, each with its time."""
+    form = await request.form()
+    if form.get("consent") != "all":
+        return error(400, "Recording needs the consent of everyone in the conversation. Confirm that first.")
+    lang = i18n.norm(form.get("language") if isinstance(form.get("language"), str) else "en")
+    utterances: list[Utterance] = []
+    f = form.get("audio")
+    if f is not None and hasattr(f, "read"):
+        provider = get_provider()
+        if provider is None:
+            return error(503, "Transcribing a recording needs OPENAI_API_KEY. Use live captions in this browser instead.")
+        audio = await f.read()
+        if len(audio) < 1000:
+            return error(400, "That recording was too short.")
+        if len(audio) > 25 * 1024 * 1024:
+            return error(413, "That recording is too long. Keep it under about 20 minutes.")
+        try:
+            segs = await run_in_threadpool(provider.transcribe_timed, audio, f.filename or "call.webm", i18n.WHISPER_CODES[lang])
+        except ProviderError as e:
+            return error(502, f"{e} Try again, or record with live captions.")
+        utterances = [Utterance(t, normalize_transcript(x)) for t, x in segs]
+    else:
+        raw = form.get("utterances")
+        try:
+            items = json.loads(raw) if isinstance(raw, str) else []
+            utterances = [Utterance(float(x["start"]), str(x["text"])) for x in items if isinstance(x, dict)]
+        except (ValueError, KeyError, TypeError):
+            return error(400, "The transcript could not be read.")
+    try:
+        doc = build_document(utterances)
+    except ValueError as e:
+        return error(422, str(e))
+    analysis = await run_in_threadpool(assess, doc, None)
+    s = store.create(doc, analysis)
+    s.verbal, s.language = True, lang
+    payload = _doc_payload(s)
+    payload["promises"] = promises(doc)
+    return JSONResponse(payload)
+
+
 async def transcribe(request: Request):
     provider = get_provider()
     if provider is None:
@@ -384,6 +436,7 @@ routes = [
     Route("/api/sessions/{sid}/ask", ask, methods=["POST"]),
     Route("/api/sessions/{sid}/role", set_role, methods=["POST"]),
     Route("/api/sessions/{sid}/language", set_language, methods=["POST"]),
+    Route("/api/verbal", verbal, methods=["POST"]),
     Route("/api/sessions/{sid}/quiz", features.quiz_start, methods=["POST"]),
     Route("/api/sessions/{sid}/calendar.ics", features.calendar),
     Route("/api/sessions/{sid}/compare", features.compare_versions, methods=["POST"]),

@@ -19,5 +19,8 @@ class Provider(Protocol):
     def transcribe(self, audio: bytes, filename: str, prompt: Optional[str] = None, language: str = "en") -> str:
         """Speech to text."""
 
+    def transcribe_timed(self, audio: bytes, filename: str, language: str = "en") -> list[tuple[float, str]]:
+        """Speech to text with the start time (seconds) of each segment. Used for recorded conversations."""
+
     def speak(self, text: str, slow: bool = False) -> tuple[bytes, str]:
         """Text to speech. Returns (audio bytes, mime type)."""

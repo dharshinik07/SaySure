@@ -39,6 +39,19 @@ const synth = {
   pause() {}, resume() {}, addEventListener() {},
 };
 Object.defineProperty(window, 'speechSynthesis', { value: synth, configurable: true });
+// Test speech recognition: plays window.__heard (lines of a conversation) as final results.
+window.__heard = [];
+class FakeRecognition {
+  start() {
+    this._timers = (window.__heard || []).map((text, i) => setTimeout(() => {
+      const r = [{ transcript: text }]; r.isFinal = true;
+      this.onresult && this.onresult({ resultIndex: 0, results: [r] });
+    }, 1100 * (i + 1)));
+    window.__heard = [];
+  }
+  stop() { (this._timers || []).forEach(clearTimeout); }
+}
+window.SpeechRecognition = window.webkitSpeechRecognition = FakeRecognition;
 """
 
 
@@ -241,6 +254,31 @@ def main() -> int:
             page.fill("#paste-text", "1. Rent. The Tenant shall pay rent of Rs. 9,000 every month.\n2. Notice. Either party may end this with one month notice.")
             page.get_by_role("button", name="Explain this text").click()
             check("D13 pasted text is explained", lambda: expect(page.locator("#player")).to_be_visible(timeout=10000))
+            page.get_by_role("button", name="End session").click()
+
+            # G13: a spoken agreement, recorded with consent (no key: live captions)
+            page.click("#open-record")
+            check("D20 recording needs everyone's consent first", lambda: expect(page.locator("#record-start")).to_be_disabled())
+            page.check("#record-consent")
+            page.evaluate("""window.__heard = ['Rent is 12,500 a month, payable by the 5th.', 'And the deposit?',
+                'Deposit is Rs. 25,000. I will return it within 30 days after you leave.', 'Okay, thank you.']""")
+            page.click("#record-start")
+            check("D21 live transcript with times while recording",
+                  lambda: expect(page.locator("#record-lines li")).to_have_count(4, timeout=5000))
+            page.screenshot(path=shots / "11-recording.png")
+            page.evaluate("window.__spoken = []")
+            page.click("#record-start")
+            check("D22 reading screen counts the promises",
+                  lambda: expect(page.locator('[data-step="split"]')).to_contain_text("Found 2 promises", timeout=10000))
+            expect(page.locator("#player")).to_be_visible(timeout=15000)
+            check("D23 'what was promised' briefing quotes the exact words with the time",
+                  lambda: page.wait_for_function("window.__spoken.some(s => s.text.startsWith('At 0:'))", timeout=8000))
+            check("D24 recorded conversation is labelled, not called an agreement",
+                  lambda: expect(page.locator("#doc-title")).to_contain_text("Recorded conversation"))
+            page.click("#p-play")
+            ask(page, "When will I get the deposit back?")
+            check("D25 answer cites the moment it was said", lambda: expect(page.locator(".a").last).to_contain_text("At 0:", timeout=8000))
+            page.screenshot(path=shots / "12-recorded-answer.png", full_page=True)
             page.get_by_role("button", name="End session").click()
 
             # Tamil: the interface, the briefing and the voices switch together
