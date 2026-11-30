@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import time
 from pathlib import Path
 
@@ -168,7 +169,8 @@ async def service_worker(request: Request):
 async def health(request: Request):
     p = get_provider()
     return JSONResponse({
-        "status": "ok", "ai_configured": p is not None, "provider": p.name if p else None,
+        "status": "ok", "version": (os.getenv("RENDER_GIT_COMMIT") or os.getenv("GIT_COMMIT") or "dev")[:7],
+        "ai_configured": p is not None, "provider": p.name if p else None,
         "providers": p.status() if hasattr(p, "status") else None,
         "capabilities": capabilities(),
         "active_sessions": len(store),

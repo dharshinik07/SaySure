@@ -94,3 +94,8 @@ def test_key_is_tested_saved_and_never_returned(monkeypatch, tmp_path):
     assert setup_ai.connect("gemini", "has space")["ok"] is False
     setup_ai.disconnect("gemini")
     assert "GEMINI_API_KEY" not in (tmp_path / ".env").read_text() and "GEMINI_API_KEY" not in os.environ
+
+
+def test_health_says_which_build_is_running(monkeypatch):
+    monkeypatch.setenv("RENDER_GIT_COMMIT", "6b0535b0123456789")
+    assert TestClient(app).get("/api/health").json()["version"] == "6b0535b"
