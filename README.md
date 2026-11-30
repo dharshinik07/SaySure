@@ -111,7 +111,7 @@ your question or a checked sum, and a second model pass checks each claim agains
 
 | `.env` | Service | Notes |
 |---|---|---|
-| `GEMINI_API_KEY` | Google Gemini | **Free tier**; chat and reading photos |
+| `GEMINI_API_KEY` | Google Gemini | **Free tier**; chat, reading photos, and speech-to-text (it listens to the recording) when no Whisper service is free |
 | `GROQ_API_KEY` | Groq | **Free tier**; chat and Whisper speech-to-text |
 | `OPENAI_API_KEY` | OpenAI | chat, Whisper, voice, photos |
 | `OPENROUTER_API_KEY` + `OPENROUTER_MODEL` | OpenRouter | any model it hosts |
@@ -119,6 +119,16 @@ your question or a checked sum, and a second model pass checks each claim agains
 
 Each capability goes to a service that has it; the browser covers the rest (speech recognition and voice).
 `GET /api/health` lists the services, which one answered last, and any that are resting after an error.
+Its `capabilities` are live: `asr` is false while every speech-to-text service is resting, and
+`asr_engine` / `asr_retry_s` say who is listening and when a resting one is tried again.
+
+**Voice questions are never lost.** While SaySure records your question for the server, the browser's own
+speech recognition (Chrome, Edge) listens silently alongside it. If the server can't transcribe (quota, network,
+resting), the browser's transcript is used straight away, so you don't have to ask again. A small indicator under
+the mic shows who is listening (for example "Voice: Groq Whisper", or "Voice: browser speech"); tap it to switch, or
+to re-check a resting server. Problems are shown on screen, not spoken; only answers, read-backs and a blocked
+microphone are said aloud. One AI failure no longer keeps a session in basic mode: answers return to AI as soon as a
+service is free again.
 
 **No file editing needed:** on the computer running SaySure, the upload screen shows **Connect a free AI**. Pick
 Gemini or Groq, follow the link to get a free key, paste it, and SaySure tests it, saves it to `.env` (git-ignored)
@@ -200,8 +210,8 @@ Settings: `LOG_LEVEL`, `TRUST_PROXY` (use `X-Forwarded-For` for rate limits; def
 ```bash
 cd backend
 pip install -r requirements-dev.txt && playwright install chromium
-pytest                              # 241 unit + API tests (3 OCR tests skip without Tesseract)
-python -m tests.e2e.run_e2e         # 86 browser checks through the running app (both modes)
+pytest                              # 252 unit + API tests (3 OCR tests skip without Tesseract)
+python -m tests.e2e.run_e2e         # 93 browser checks through the running app (both modes)
 python scripts/eval_extraction.py   # risk-flag / extraction evaluation vs. gold labels
 ```
 
@@ -254,7 +264,7 @@ question  -> mishearing fixes -> navigation command? -> BM25 retrieval over clau
 | GET | `/api/sessions/{id}/calendar.ics` | Reminders for due dates and monthly payments |
 | POST | `/api/sessions/{id}/compare` | `file`: the other version. Returns what changed |
 | POST | `/api/sessions/{id}/save`, `/api/saved/{id}/open`, `/delete` | Optional encrypted save (7 days) |
-| POST | `/api/transcribe` | Whisper (`audio`, `language`; AI mode). Returns text and read-back |
+| POST | `/api/transcribe` | Whisper or Gemini (`audio`, `language`; AI mode). Returns text, read-back and `engine`; 503 with `fallback: browser` when no speech-to-text service is free |
 | POST | `/api/readback` | `{"text","language"}`. Returns normalized text and read-back (any mode) |
 | POST | `/api/tts` | `{"text","slow"}`. Returns speech (AI mode) |
 | GET | `/api/sessions/{id}/log` | Answers with their source clauses |

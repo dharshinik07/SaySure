@@ -105,6 +105,8 @@
       Object.assign(state, { analysis: an.analysis, briefing: an.briefing, timeline: an.timeline, mode: an.mode,
                              notice: an.notice, roles: an.roles || [], role: an.role });
       if (an.mode === "basic" && state.aiConfigured) state.aiDown = true;
+      if (an.capabilities) state.caps = an.capabilities;     // live: a resting speech service is not offered
+      window.Voice?.updateEngine?.();
       step("brief", "done", "Briefing ready");
       await sleep(300);
       renderMain();
@@ -283,6 +285,7 @@
 
   // ---------- main ----------
   function renderMain() {
+    window.Voice?.updateEngine?.();
     const d = state.doc;
     const type = state.analysis.document_type;
     const g = state.doc.genre || { agreement: true };
@@ -793,6 +796,12 @@
       el.innerHTML = lead + general + r.sentences.map((s) => `<p class="ans-seg" data-ans="${k++}">${esc(s.text)}${calc(s.calculation)}${citeChip(s.clause, s.page)}${(s.also || []).map((a) => citeChip(a, (state.doc.clauses.find((c) => c.clause_id === a) || {}).page_start || s.page)).join("")}</p>`).join("") +
         (r.escalate ? `<p class="lawyer">${esc(L("This is important. Consider speaking to a lawyer or trusted advisor before agreeing."))} <button type="button" class="text-btn help-link">${esc(L("Free legal help"))}</button></p>` : "") +
         (r.follow_up ? `<p class="note">${esc(r.follow_up)}</p>` : "");
+    }
+    if (r.mode === "ai" && state.aiDown) {  // AI recovered mid-session: show it
+      state.aiDown = false; state.mode = "ai"; state.notice = null;
+      $("main-notice").hidden = true;
+      const badge = $("doc-title").querySelector(".mode");
+      if (badge) { badge.className = "mode ai"; badge.textContent = L("AI explanations"); }
     }
     for (const n of r.notices || []) {
       if (quietNote(n)) continue;

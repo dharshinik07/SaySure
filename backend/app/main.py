@@ -6,6 +6,7 @@ Then open http://localhost:8000
 from __future__ import annotations
 
 import json
+import logging
 import time
 from pathlib import Path
 
@@ -38,6 +39,26 @@ from app.voice.numbers import readback
 from app import i18n
 
 FRONTEND = Path(__file__).resolve().parents[2] / "frontend"
+log = logging.getLogger("saysure")
+
+# After an AI failure, a session tries AI again once a working service is free (Failover tells us),
+# or, with a single service, after this many seconds. One hiccup never locks a session in basic mode.
+AI_RETRY_S = 45
+
+
+def ai_ready(s, provider) -> bool:
+    if provider is None:
+        return False
+    if not s.ai_down:
+        return True
+    if hasattr(provider, "available"):
+        return provider.available(None)
+    return time.time() - s.ai_down_at >= AI_RETRY_S
+
+
+def mark_ai_down(s, e: Exception, where: str) -> None:
+    s.ai_down, s.ai_down_at = str(e), time.time()
+    log.warning("AI unavailable during %s (session %s, %s): %s", where, s.id[:6], getattr(e, "kind", "error"), e)
 
 
 def error(status: int, message: str) -> JSONResponse:
@@ -74,13 +95,16 @@ def _doc_payload(s) -> dict:
 
 
 def capabilities() -> dict:
-    """What the configured AI services can do, so the app uses the browser for the rest."""
+    """What the AI services can do right now (a resting service doesn't count), so the app uses the
+    browser for the rest instead of calling a server route that is bound to fail."""
     p = get_provider()
     if p is None:
-        return {"asr": False, "tts": False, "vision": False}
-    if hasattr(p, "has"):
-        return {c: p.has(c) for c in ("asr", "tts", "vision")}
-    return {"asr": True, "tts": True, "vision": True}  # a single full provider (tests)
+        return {"asr": False, "tts": False, "vision": False, "chat": False, "asr_engine": None, "asr_retry_s": 0}
+    if hasattr(p, "available"):
+        return {"asr": p.available("asr"), "tts": p.available("tts"), "vision": p.has("vision"),
+                "chat": p.available(None), "asr_engine": p.asr_engine(), "asr_retry_s": p.retry_in("asr")}
+    # a single full provider (tests)
+    return {"asr": True, "tts": True, "vision": True, "chat": True, "asr_engine": getattr(p, "name", "AI"), "asr_retry_s": 0}
 
 
 # --- Routes -------------------------------------------------------------------
@@ -191,7 +215,8 @@ def _timeline(s):
 def analysis_payload(s, notice) -> dict:
     return {"mode": s.mode, "analysis": json.loads(s.analysis.model_dump_json()),
             "briefing": json.loads(s.briefing.model_dump_json()), "timeline": _timeline(s),
-            "notice": notice, "role": s.role, "roles": roles_for(s.analysis.document_type), "language": s.language}
+            "notice": notice, "role": s.role, "roles": roles_for(s.analysis.document_type), "language": s.language,
+            "capabilities": capabilities()}
 
 
 def _basic_payload(s, notice: str) -> dict:
@@ -218,7 +243,7 @@ async def analyze(request: Request):
     await _read_language(request, s)
     provider = get_provider()
     if s.verbal:  # a recording: quote what was said; answers still use AI when it is available
-        s.mode = "ai" if provider is not None and not s.ai_down else "basic"
+        s.mode = "ai" if ai_ready(s, provider) else "basic"
         s.base_analysis = s.base_analysis or s.analysis
         rebuild_briefing(s)
         return JSONResponse(analysis_payload(s, None))
@@ -229,7 +254,7 @@ async def analyze(request: Request):
         briefing = await run_in_threadpool(make_briefing, s.doc, analysis, provider, s.language)
     except ProviderError as e:
         # Never dead-end: quota, rate limits or network problems fall back to basic mode.
-        s.ai_down = str(e)
+        mark_ai_down(s, e, "analyze")
         return JSONResponse(await run_in_threadpool(_basic_payload, s, _fallback_notice(str(e))))
     s.mode, s.base_analysis, s.analysis, s.briefing, s.ai_down = "ai", analysis, analysis, briefing, None
     if s.role:
@@ -245,11 +270,11 @@ async def set_language(request: Request):
     body = await request.json()
     s.language = i18n.norm(body.get("language"))
     provider = get_provider()
-    if s.mode == "ai" and provider is not None and not s.ai_down and not s.verbal:
+    if s.mode == "ai" and ai_ready(s, provider) and not s.verbal:
         try:
             s.briefing = await run_in_threadpool(make_briefing, s.doc, s.base_analysis or s.analysis, provider, s.language)
         except ProviderError as e:
-            s.ai_down = str(e)
+            mark_ai_down(s, e, "language switch")
             return JSONResponse(await run_in_threadpool(_basic_payload, s, _fallback_notice(str(e))))
     await run_in_threadpool(apply_role, s, s.role)
     return JSONResponse(analysis_payload(s, None))
@@ -312,17 +337,22 @@ async def ask(request: Request):
         return JSONResponse({**cmd, "question": text})
     provider = get_provider()
     t0 = time.time()
-    result = None
-    if provider is not None and not s.ai_down:
+    result, mode = None, "basic"
+    if ai_ready(s, provider):
         try:
             result = await run_in_threadpool(answer_question, text, s.doc, s.index, s.analysis, provider, s.language)
+            mode = "ai"
+            if s.ai_down:
+                log.info("AI is answering again in session %s", s.id[:6])
+            s.ai_down = None
         except ProviderError as e:
-            s.ai_down = str(e)
+            mark_ai_down(s, e, "ask")
             result = await run_in_threadpool(basic_answer, text, s.doc, s.index, s.analysis, s.language, s.role)
             result.notices[0] = _fallback_notice(str(e))  # replaces the generic basic-mode note
     if result is None:
         result = await run_in_threadpool(basic_answer, text, s.doc, s.index, s.analysis, s.language, s.role)
     payload = json.loads(result.model_dump_json())
+    payload["mode"] = mode
     s.qa_log.append({"question": text, "answer": payload, "latency_ms": int((time.time() - t0) * 1000)})
     return JSONResponse(payload)
 
@@ -361,7 +391,7 @@ async def walkthrough(request: Request):
     except Exception:
         body = {}
     lang = i18n.norm(body.get("language") or s.language)
-    use_ai = s.mode == "ai" and not s.ai_down
+    use_ai = s.mode == "ai" and ai_ready(s, get_provider())
     key = (lang, s.role, use_ai)
     if key not in s.walk_cache:
         provider = get_provider() if use_ai else None
@@ -393,6 +423,7 @@ async def verbal(request: Request):
         try:
             segs = await run_in_threadpool(provider.transcribe_timed, audio, f.filename or "call.webm", i18n.WHISPER_CODES[lang])
         except ProviderError as e:
+            log.warning("recording transcription failed (%s): %s", getattr(e, "kind", "error"), e)
             return error(502, f"{e} Try again, or record with live captions.")
         utterances = [Utterance(t, normalize_transcript(x)) for t, x in segs]
     else:
@@ -414,10 +445,22 @@ async def verbal(request: Request):
     return JSONResponse(payload)
 
 
+def _asr_unavailable(message: str) -> JSONResponse:
+    """503 with what the app needs to carry on in the browser without asking the user again."""
+    return JSONResponse({"error": message, "fallback": "browser", "capabilities": capabilities()}, status_code=503)
+
+
 async def transcribe(request: Request):
     provider = get_provider()
     if provider is None:
-        return error(503, "Server speech-to-text needs OPENAI_API_KEY or GROQ_API_KEY. The browser's recognition is used instead.")
+        return _asr_unavailable("Server speech-to-text needs a GROQ_API_KEY, GEMINI_API_KEY or OPENAI_API_KEY. "
+                                "The browser's recognition is used instead.")
+    if hasattr(provider, "available") and not provider.available("asr"):
+        caps = capabilities()
+        why = "No speech-to-text service is configured." if not provider.has("asr") else \
+            f"Speech-to-text is resting for {caps['asr_retry_s']} s after an error."
+        log.info("transcribe skipped: %s", why)
+        return _asr_unavailable(why)
     form = await request.form()
     f = form.get("audio")
     if f is None or not hasattr(f, "read"):
@@ -439,11 +482,17 @@ async def transcribe(request: Request):
         text = await run_in_threadpool(provider.transcribe, audio, f.filename or "speech.webm", prompt,
                                        i18n.WHISPER_CODES[lang])
     except ProviderError as e:
-        return error(502, str(e))
+        log.warning("transcribe failed (%s, %d bytes, %s): %s", getattr(e, "kind", "error"), len(audio),
+                    f.filename or "speech.webm", e)
+        return _asr_unavailable(str(e))
     if not text.strip():
         return error(422, "Sorry, I didn't catch that. Could you say it again?")
     text = normalize_transcript(text)
-    return JSONResponse({"text": text, "readback": readback(text, lang)})
+    engine = capabilities().get("asr_engine")
+    if hasattr(provider, "active"):
+        p = next((x for x in provider.providers if x.name == provider.active), None)
+        engine = getattr(p, "asr_label", engine)
+    return JSONResponse({"text": text, "readback": readback(text, lang), "engine": engine})
 
 
 async def readback_endpoint(request: Request):

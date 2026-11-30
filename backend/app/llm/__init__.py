@@ -2,7 +2,8 @@
 
 Any of these can be configured in .env; they are tried in PROVIDER_ORDER:
   OPENAI_API_KEY      OpenAI (chat, Whisper, voice, vision)
-  GEMINI_API_KEY      Google Gemini via its OpenAI-compatible API (free tier; chat, vision)
+  GEMINI_API_KEY      Google Gemini via its OpenAI-compatible API (free tier; chat, vision), and its native
+                      API for speech-to-text (it listens to the recording) when no Whisper service is free
   GROQ_API_KEY        Groq (free tier; chat and Whisper speech-to-text)
   OPENROUTER_API_KEY  OpenRouter (set OPENROUTER_MODEL)
   OLLAMA_MODEL        a local Ollama model (no key, runs offline)
@@ -15,6 +16,7 @@ import os
 import threading
 import time
 from typing import Optional
+import logging
 
 from app.config import settings
 from app.llm.base import Provider, ProviderError  # noqa: F401
@@ -23,6 +25,7 @@ _override: Optional[Provider] = None
 _chain: Optional["Failover"] = None
 _chain_key: Optional[tuple] = None
 _lock = threading.Lock()
+log = logging.getLogger("saysure")
 
 # How long a service rests after each kind of failure (seconds)
 REST = {"quota": 600, "auth": 24 * 3600, "model": 3600, "server": 60, "network": 60, "bad_output": 0}
@@ -56,7 +59,8 @@ def build_providers(only: Optional[str] = None) -> list:
             "gemini", "https://generativelanguage.googleapis.com/v1beta/openai", _env("GEMINI_API_KEY"),
             _models("GEMINI_MODEL", ["gemini-2.5-flash", "gemini-3.5-flash", "gemini-flash-latest"]),
             _models("GEMINI_SMALL_MODEL", ["gemini-2.5-flash-lite", "gemini-3.5-flash-lite", "gemini-flash-lite-latest"]),
-            vision=True, label="Gemini")
+            vision=True, label="Gemini", audio_chat=_env("GEMINI_AUDIO", "1") != "0",
+            native_base=_env("GEMINI_NATIVE_BASE_URL", "https://generativelanguage.googleapis.com/v1beta"))
     if _env("GROQ_API_KEY"):
         found["groq"] = OpenAICompatible(
             "groq", "https://api.groq.com/openai/v1", _env("GROQ_API_KEY"),
@@ -89,28 +93,59 @@ class Failover:
     def name(self) -> str:
         return self.active or self.providers[0].name
 
+    @staticmethod
+    def _can(p, cap: Optional[str]) -> bool:
+        if cap == "asr":
+            return bool(getattr(p, "asr_model", None) or getattr(p, "audio_chat", False))
+        if cap == "tts":
+            return bool(getattr(p, "tts_model", None))
+        if cap == "vision":
+            return bool(getattr(p, "vision", False))
+        return True
+
+    def _capable(self, cap: Optional[str]) -> list:
+        ps = [p for p in self.providers if self._can(p, cap)]
+        if cap == "asr":  # a dedicated Whisper service first; a chat model that listens is the fallback
+            ps.sort(key=lambda p: 0 if getattr(p, "asr_model", None) else 1)
+        return ps
+
     def _ready(self, cap: Optional[str] = None) -> list:
         now = time.time()
-        out = []
-        for p in self.providers:
-            if cap == "asr" and not p.asr_model or cap == "tts" and not p.tts_model or cap == "vision" and not p.vision:
-                continue
-            if self.rest_until.get(p.name, 0) <= now:
-                out.append(p)
-        return out
+        return [p for p in self._capable(cap) if self.rest_until.get(p.name, 0) <= now]
 
     def has(self, cap: str) -> bool:
-        return any(True for p in self.providers if (cap == "asr" and p.asr_model) or (cap == "tts" and p.tts_model)
-                   or (cap == "vision" and p.vision))
+        """Configured at all (whether or not it is resting right now)."""
+        return bool(self._capable(cap))
+
+    def available(self, cap: Optional[str] = None) -> bool:
+        """Usable right now: configured and not resting after a failure."""
+        return bool(self._ready(cap))
+
+    def retry_in(self, cap: Optional[str] = None) -> int:
+        """Seconds until a resting service for this capability may be tried again (0 = ready now)."""
+        capable = self._capable(cap)
+        if not capable or self._ready(cap):
+            return 0
+        return max(0, int(min(self.rest_until.get(p.name, 0) for p in capable) - time.time()) + 1)
+
+    def asr_engine(self) -> Optional[str]:
+        ready = self._ready("asr")
+        return ready[0].asr_label if ready and hasattr(ready[0], "asr_label") else None
 
     def _call(self, cap: Optional[str], method: str, *args, **kwargs):
         ready = self._ready(cap)
         if not ready:
-            waiting = [p for p in self.providers if (cap != "asr" or p.asr_model) and (cap != "tts" or p.tts_model)
-                       and (cap != "vision" or p.vision)]
+            waiting = self._capable(cap)
             if not waiting:
                 e = ProviderError("No configured AI service can do this.")
                 e.kind = "unsupported"
+                raise e
+            if cap in ("asr", "tts"):
+                # Speech must be quick: don't hammer a service that just failed; the browser takes over.
+                p = min(waiting, key=lambda p: self.rest_until.get(p.name, 0))
+                e = ProviderError(f"{p.label} is resting for {self.retry_in(cap)} s after: "
+                                  f"{self.last_error.get(p.name, 'an error')}")
+                e.kind = "resting"
                 raise e
             ready = [min(waiting, key=lambda p: self.rest_until.get(p.name, 0))]  # all resting: try the soonest
         last: Optional[ProviderError] = None
@@ -125,6 +160,7 @@ class Failover:
                 self.last_error[p.name] = str(e)
                 if REST.get(kind):
                     self.rest_until[p.name] = time.time() + REST[kind]
+                log.warning("AI service %s failed on %s (%s): %s", p.name, method, kind, e)
                 last = e
         if len(ready) > 1:
             names = ", ".join(p.label for p in ready)
@@ -150,7 +186,7 @@ class Failover:
 
     def status(self) -> list[dict]:
         now = time.time()
-        return [{"name": p.name, "label": p.label, "models": p._models[:1], "speech_to_text": bool(p.asr_model),
+        return [{"name": p.name, "label": p.label, "models": p._models[:1], "speech_to_text": self._can(p, "asr"),
                  "voice": bool(p.tts_model), "reads_images": p.vision,
                  "resting_for_s": max(0, int(self.rest_until.get(p.name, 0) - now)),
                  "last_error": self.last_error.get(p.name)} for p in self.providers]

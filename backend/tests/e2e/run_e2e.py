@@ -43,13 +43,17 @@ Object.defineProperty(window, 'speechSynthesis', { value: synth, configurable: t
 window.__heard = [];
 class FakeRecognition {
   start() {
-    this._timers = (window.__heard || []).map((text, i) => setTimeout(() => {
+    const heard = window.__heard || [];
+    this._timers = heard.map((text, i) => setTimeout(() => {
       const r = [{ transcript: text }]; r.isFinal = true;
       this.onresult && this.onresult({ resultIndex: 0, results: [r] });
     }, 1100 * (i + 1)));
+    // like Chrome: a one-shot recogniser ends by itself after the last result
+    if (!this.continuous && heard.length) this._timers.push(setTimeout(() => this.onend && this.onend(), 1100 * heard.length + 60));
     window.__heard = [];
   }
-  stop() { (this._timers || []).forEach(clearTimeout); }
+  stop() { (this._timers || []).forEach(clearTimeout); setTimeout(() => this.onend && this.onend(), 0); }
+  abort() { this.stop(); }
 }
 window.SpeechRecognition = window.webkitSpeechRecognition = FakeRecognition;
 """
@@ -390,6 +394,52 @@ def main() -> int:
             check("B15 spoken reply with a Stop control", lambda: expect(page.locator("#stop-speaking")).to_be_visible(timeout=5000))
             page.get_by_role("button", name="Stop speaking").click()
             check("B16 Stop speaking interrupts", lambda: expect(page.locator("#stop-speaking")).to_be_hidden())
+
+            # Server speech-to-text fails (quota, resting): the question must not be lost
+            check("B16a voice indicator shows the server is listening",
+                  lambda: expect(page.locator("#voice-engine")).to_have_attribute("data-engine", "server"))
+            page.route("**/api/transcribe", lambda route: route.fulfill(status=502, content_type="application/json",
+                       body='{"error": "OpenAI rate limit or quota reached."}'))
+            n_spoken = len(spoken(page))
+            n_q = page.locator(".q").count()
+            page.evaluate("window.__heard = ['Can I keep a pet?']")   # the browser hears it alongside the recording
+            page.locator("#mic").click()
+            page.wait_for_timeout(1400)
+            page.locator("#mic").click()
+            check("B16b on a 502 the browser's transcript answers at once (no repeat needed)",
+                  lambda: (expect(page.locator(".q")).to_have_count(n_q + 1, timeout=8000),
+                           expect(page.locator(".q").last).to_have_text("Can I keep a pet?"),
+                           expect(page.locator(".a.notfound").last).to_contain_text("This agreement does not mention that.")))
+            check("B16c no failure excuse is spoken aloud; only the answer",
+                  lambda: [x for x in spoken(page)[n_spoken:] if re.search(r"busy|isn't available|switched|didn't catch", x)] == []
+                  or (_ for _ in ()).throw(AssertionError(spoken(page)[n_spoken:])))
+            check("B16d indicator switches to browser speech; AI answers stay on",
+                  lambda: (expect(page.locator("#voice-engine")).to_have_attribute("data-engine", "fallback"),
+                           expect(page.locator("#mic-status")).to_contain_text("browser's transcript was used"),
+                           page.evaluate("window.SaySure.state.aiDown") is False or (_ for _ in ()).throw(AssertionError("aiDown"))))
+            # Next tap goes straight to the browser's recognition, with no server call
+            page.evaluate("window.__heard = ['When is rent due?']")
+            page.locator("#mic").click()
+            check("B16e next question uses browser speech while the server rests",
+                  lambda: expect(page.locator(".q").last).to_have_text("When is rent due?", timeout=6000))
+            page.unroute("**/api/transcribe")
+            page.locator("#voice-engine").click()
+            check("B16f tapping the indicator re-checks and returns to server speech",
+                  lambda: (expect(page.locator("#voice-engine")).to_have_attribute("data-engine", "server", timeout=5000),
+                           expect(page.locator("#mic-status")).to_contain_text("Voice service is back.")))
+            # Server fails and the browser heard nothing: short visible hint, nothing spoken
+            page.route("**/api/transcribe", lambda route: route.fulfill(status=503, content_type="application/json",
+                       body='{"error": "resting", "fallback": "browser", "capabilities": {"asr": false, "asr_retry_s": 30}}'))
+            n_spoken = len(spoken(page))
+            page.locator("#mic").click()
+            page.wait_for_timeout(600)
+            page.locator("#mic").click()
+            check("B16g no transcript anywhere: a short on-screen hint, nothing spoken",
+                  lambda: (expect(page.locator("#mic-status")).to_contain_text("Tap the mic again", timeout=6000),
+                           len(spoken(page)) == n_spoken or (_ for _ in ()).throw(AssertionError(spoken(page)[n_spoken:]))))
+            page.unroute("**/api/transcribe")
+            page.locator("#voice-engine").click()
+            expect(page.locator("#voice-engine")).to_have_attribute("data-engine", "server", timeout=5000)
 
             # OpenAI quota runs out mid-session: the server answers in basic mode with a notice
             page.route("**/ask", lambda route: route.fulfill(status=200, content_type="application/json", body=(

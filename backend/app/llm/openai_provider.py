@@ -6,13 +6,15 @@ app.llm.__init__) tries them in order, so an exhausted OpenAI quota moves on to 
 
 - complete_json: JSON-schema structured output; if a service or model rejects json_schema, it
   retries in JSON mode with the schema in the prompt and checks the required keys itself.
-- transcribe / transcribe_timed: Whisper-compatible /audio/transcriptions (OpenAI, Groq).
+- transcribe / transcribe_timed: Whisper-compatible /audio/transcriptions (OpenAI, Groq), or, for
+  Gemini, its native generateContent API with the recording sent inline (audio_chat=True).
 - speak: /audio/speech (OpenAI).
 - read_image: OCR through a vision-capable chat model (OpenAI, Gemini).
 Keys come from environment variables only.
 """
 from __future__ import annotations
 
+import base64
 import json
 import re
 import urllib.error
@@ -70,7 +72,8 @@ def _missing_keys(obj, schema: dict, defs: Optional[dict] = None, path: str = ""
 class OpenAICompatible:
     def __init__(self, name: str, base_url: str, api_key: str, models: list[str], small_models: list[str],
                  asr_model: Optional[str] = None, tts_model: Optional[str] = None, vision: bool = False,
-                 json_schema: bool = True, label: Optional[str] = None):
+                 json_schema: bool = True, label: Optional[str] = None, audio_chat: bool = False,
+                 native_base: Optional[str] = None):
         self.name = name
         self.label = label or name
         self._base = base_url.rstrip("/")
@@ -81,17 +84,22 @@ class OpenAICompatible:
         self.tts_model = tts_model
         self.vision = vision
         self._json_schema = json_schema   # flips to False if the service rejects it
+        self.audio_chat = audio_chat      # can transcribe by listening to inline audio (Gemini)
+        self._native = (native_base or "").rstrip("/")
         if not self._models:
             raise ValueError(f"{name}: no model configured")
 
     # -- HTTP ----------------------------------------------------------------
-    def _post(self, path: str, body: bytes, content_type: str) -> bytes:
-        headers = {"Content-Type": content_type}
-        if self._key:
-            headers["Authorization"] = f"Bearer {self._key}"
+    def _post(self, path: str, body: bytes, content_type: str, base: Optional[str] = None,
+              headers: Optional[dict] = None) -> bytes:
+        hdrs = {"Content-Type": content_type}
+        if headers is not None:
+            hdrs.update(headers)          # caller-supplied auth (e.g. Gemini's x-goog-api-key)
+        elif self._key:
+            hdrs["Authorization"] = f"Bearer {self._key}"
         if self.name == "openrouter":
-            headers["X-Title"] = "SaySure"
-        req = urllib.request.Request(f"{self._base}{path}", data=body, method="POST", headers=headers)
+            hdrs["X-Title"] = "SaySure"
+        req = urllib.request.Request(f"{base or self._base}{path}", data=body, method="POST", headers=hdrs)
         try:
             with urllib.request.urlopen(req, timeout=settings.request_timeout_s) as resp:
                 return resp.read()
@@ -198,6 +206,46 @@ class OpenAICompatible:
         ]
         return self._chat(messages, self._small, {}).strip()
 
+    @property
+    def can_transcribe(self) -> bool:
+        return bool(self.asr_model or self.audio_chat)
+
+    @property
+    def asr_label(self) -> str:
+        return f"{self.label} Whisper" if self.asr_model else f"{self.label} audio"
+
+    # -- Gemini: listen to the recording directly ------------------------------
+    def _listen(self, audio: bytes, filename: str, instruction: str) -> str:
+        if not self.audio_chat or not self._native:
+            raise _error(self.name, "unsupported", f"{self.label} has no speech-to-text here.")
+        body = json.dumps({
+            "contents": [{"role": "user", "parts": [
+                {"text": instruction},
+                {"inline_data": {"mime_type": audio_mime(audio, filename), "data": base64.b64encode(audio).decode()}},
+            ]}],
+            "generationConfig": {"temperature": 0},
+        }).encode()
+        last = None
+        for model in self._models:
+            try:
+                raw = self._post(f"/models/{model}:generateContent", body, "application/json",
+                                 base=self._native, headers={"x-goog-api-key": self._key})
+            except ProviderError as e:
+                if getattr(e, "kind", "") == "model":
+                    last = e
+                    continue
+                raise
+            try:
+                data = json.loads(raw)
+            except json.JSONDecodeError as e:
+                raise _error(self.name, "bad_output", "Speech-to-text returned an unexpected response.") from e
+            cands = data.get("candidates") or []
+            parts = ((cands[0].get("content") or {}).get("parts") or []) if cands else []
+            return clean_transcript("".join(p.get("text", "") for p in parts if isinstance(p, dict)))
+        # Every audio model missing: not worth resting the whole service (chat still works)
+        e = _error(self.name, "bad_request", f"{self.label}: no model could transcribe audio ({last}).")
+        raise e
+
     def _transcription(self, audio: bytes, filename: str, fields: dict) -> dict:
         if not self.asr_model:
             raise _error(self.name, "unsupported", f"{self.label} has no speech-to-text here.")
@@ -218,6 +266,8 @@ class OpenAICompatible:
             raise _error(self.name, "bad_output", "Speech-to-text returned an unexpected response.") from e
 
     def transcribe(self, audio: bytes, filename: str, prompt: Optional[str] = None, language: str = "en") -> str:
+        if not self.asr_model and self.audio_chat:
+            return self._listen(audio, filename, listen_instruction(language, prompt))
         fields = {"model": self.asr_model, "language": language, "response_format": "json"}
         if prompt:
             fields["prompt"] = prompt
@@ -227,6 +277,9 @@ class OpenAICompatible:
             raise _error(self.name, "bad_output", "Speech-to-text returned an unexpected response.") from e
 
     def transcribe_timed(self, audio: bytes, filename: str, language: str = "en") -> list[tuple[float, str]]:
+        if not self.asr_model and self.audio_chat:
+            text = self._listen(audio, filename, listen_instruction(language, None, timed=True))
+            return parse_timed(text)
         model = "whisper-1" if self.name == "openai" else self.asr_model
         fields = {"model": model, "language": language, "response_format": "verbose_json",
                   "timestamp_granularities[]": ["segment"]}
@@ -243,6 +296,64 @@ class OpenAICompatible:
         payload = {"model": self.tts_model, "voice": settings.tts_voice, "input": text[:4000],
                    "response_format": "mp3", "speed": 0.8 if slow else 1.0}
         return self._post("/audio/speech", json.dumps(payload).encode(), "application/json"), "audio/mpeg"
+
+
+LANG_NAMES = {"en": "English", "ta": "Tamil", "hi": "Hindi"}
+
+
+def audio_mime(audio: bytes, filename: str = "") -> str:
+    """The recording's real format, from its first bytes (browsers differ: webm, ogg, mp4)."""
+    head = audio[:12]
+    if head.startswith(b"\x1aE\xdf\xa3"):
+        return "audio/webm"
+    if head.startswith(b"OggS"):
+        return "audio/ogg"
+    if head.startswith(b"RIFF"):
+        return "audio/wav"
+    if head.startswith(b"fLaC"):
+        return "audio/flac"
+    if head.startswith(b"ID3") or head[:2] in (b"\xff\xfb", b"\xff\xf3", b"\xff\xf2"):
+        return "audio/mp3"
+    if head[4:8] == b"ftyp":
+        return "audio/mp4"
+    ext = filename.rsplit(".", 1)[-1].lower() if "." in filename else ""
+    return {"ogg": "audio/ogg", "wav": "audio/wav", "mp3": "audio/mp3", "mp4": "audio/mp4", "m4a": "audio/mp4",
+            "flac": "audio/flac"}.get(ext, "audio/webm")
+
+
+def listen_instruction(language: str, vocabulary: Optional[str], timed: bool = False) -> str:
+    lang = LANG_NAMES.get((language or "en")[:2], "English")
+    out = ("Transcribe this recording word for word. Write only what is actually said, in the language and "
+           f"script it is spoken in (most likely {lang}, often mixed with English). Do not answer, translate, "
+           "summarise, correct or add anything, and add no labels or quotes. If nothing is said, reply with nothing.")
+    if timed:
+        out += " Start each sentence on a new line with its start time as [m:ss]."
+    if vocabulary:
+        out += f" Words that may be spoken: {vocabulary[:600]}"
+    return out
+
+
+def clean_transcript(text: str) -> str:
+    t = text.strip()
+    t = re.sub(r"^(?:transcript(?:ion)?|text)\s*:\s*", "", t, flags=re.I)
+    if len(t) >= 2 and t[0] in "\"“'" and t[-1] in "\"”'":
+        t = t[1:-1].strip()
+    if re.fullmatch(r"[\[(]?(?:no speech|silence|inaudible|nothing (?:is )?said)[^\])]*[\])]?\.?", t, re.I):
+        return ""
+    return t
+
+
+def parse_timed(text: str) -> list[tuple[float, str]]:
+    out = []
+    for line in text.splitlines():
+        m = re.match(r"\s*\[?(\d+):(\d{1,2})(?:\.\d+)?\]?\s*[-–:]?\s*(.+)", line)
+        if m:
+            out.append((int(m.group(1)) * 60 + int(m.group(2)), m.group(3).strip()))
+        elif line.strip() and out:
+            out[-1] = (out[-1][0], f"{out[-1][1]} {line.strip()}")
+        elif line.strip():
+            out.append((0.0, line.strip()))
+    return [(float(t), x) for t, x in out if x]
 
 
 def OpenAIProvider(api_key: str, base_url: str = settings.openai_base_url) -> OpenAICompatible:

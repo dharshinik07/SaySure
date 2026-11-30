@@ -1,7 +1,9 @@
 /* SaySure voice layer.
    - Tap the mic to talk; recording stops by itself after you pause (voice-activity detection).
    - Tapping the mic while SaySure is speaking interrupts it.
-   - Speech -> Whisper (server) -> read-back of numbers/dates for confirmation -> question.
+   - Speech -> server speech-to-text (Whisper, or Gemini listening) -> read-back of numbers/dates -> question.
+     The browser's own recognition runs alongside as a silent backup, so if the server can't transcribe
+     (quota, network, resting), the question is still answered without asking the user to repeat it.
    - Replies are spoken with OpenAI speech, or the browser's own voice as a fallback.
    - No dictation app is required. Typing, or any dictation tool such as Wispr Flow, also works. */
 (() => {
@@ -216,16 +218,90 @@
   }
 
   // ---------- gentle error recovery ----------
+  // Problems are shown, not spoken: only answers, read-backs and a blocked microphone are said aloud.
   let failures = 0;
   let pending = null; // transcript waiting for "yes" / "no" after a read-back
+  function nudgeTyping(msg) {
+    status(msg);
+    const form = $("ask-form");
+    form.classList.remove("nudge"); void form.offsetWidth; form.classList.add("nudge");
+    setTimeout(() => form.classList.remove("nudge"), 1400);
+    $("ask-input").focus();
+  }
   function failed(msg) {
     failures++;
-    const extra = failures >= 2 ? L(" You can also type your question below.") : "";
-    status(L(msg) + extra);
-    speak(L(msg) + extra);
-    if (failures >= 2) $("ask-input").focus();
+    if (failures >= 2) nudgeTyping(L(msg) + L(" You can also type your question below."));
+    else status(msg);
   }
   function succeeded() { failures = 0; status(""); }
+  function blocked(msg) { status(msg); speak(L(msg)); }   // the one problem worth saying aloud
+
+  // ---------- which engine listens ----------
+  // "server": the AI service transcribes (Whisper, or Gemini listening). "browser": the browser's
+  // own recognition. The user can switch; a resting server is re-checked when its rest ends.
+  let enginePref = "auto";       // "auto" | "browser"
+  let recheckTimer = 0;
+  const st = () => window.SaySure?.state || {};
+  const canRecord = () => !!(navigator.mediaDevices?.getUserMedia && window.MediaRecorder);
+  const hasBrowserSR = () => !!(window.SpeechRecognition || window.webkitSpeechRecognition);
+  const serverConfigured = () => !!st().aiConfigured && canRecord();
+  function voiceMode() {
+    const caps = st().caps || {};
+    return enginePref !== "browser" && serverConfigured() && caps.asr !== false ? "server" : "browser";
+  }
+  function updateEngine() {
+    const btn = $("voice-engine");
+    if (!btn) return;
+    const mode = voiceMode();
+    const caps = st().caps || {};
+    let text, kind, title;
+    if (mode === "server") {
+      text = `${L("Voice:")} ${caps.asr_engine || L("server AI")}`;
+      kind = "server"; title = L("Tap to use your browser's speech recognition instead");
+    } else if (serverConfigured() && enginePref !== "browser") {
+      text = `${L("Voice: browser speech")} · ${L("retry server")}`;
+      kind = "fallback"; title = L("Server speech-to-text is resting. Tap to check it again.");
+    } else if (serverConfigured()) {
+      text = `${L("Voice: browser speech")} · ${L("use server")}`;
+      kind = "browser"; title = L("Tap to use the AI service's speech-to-text");
+    } else {
+      text = L("Voice: browser speech");
+      kind = "browser"; title = hasBrowserSR() ? L("Connect an AI key for server speech-to-text") : L("This browser has no speech recognition. Please type.");
+    }
+    btn.dataset.engine = kind;
+    btn.title = title;
+    $("voice-engine-text").textContent = text;
+  }
+  async function refreshCaps() {
+    clearTimeout(recheckTimer);
+    try {
+      const h = await (await fetch("/api/health")).json();
+      const s = st();
+      if (window.SaySure) s.caps = { ...(s.caps || {}), ...(h.capabilities || {}) };
+      if (h.capabilities && !h.capabilities.asr && h.capabilities.asr_retry_s > 0) {
+        recheckTimer = setTimeout(refreshCaps, Math.min(h.capabilities.asr_retry_s, 600) * 1000 + 500);
+      }
+    } catch { /* offline: keep what we know */ }
+    updateEngine();
+  }
+  function serverUnavailable(body) {
+    const s = st();
+    s.caps = { ...(s.caps || {}), ...(body?.capabilities || {}), asr: false };  // answers still use AI; only the ear changes
+    const wait = body?.capabilities?.asr_retry_s || 60;
+    clearTimeout(recheckTimer);
+    recheckTimer = setTimeout(refreshCaps, Math.min(wait, 600) * 1000 + 500);
+    updateEngine();
+  }
+  $("voice-engine")?.addEventListener("click", async () => {
+    if (!serverConfigured()) { if (!hasBrowserSR()) nudgeTyping(L("This browser has no speech recognition. Please type.")); return; }
+    if (voiceMode() === "server") { enginePref = "browser"; updateEngine(); status("Using your browser's speech recognition."); return; }
+    enginePref = "auto";
+    status("Checking the voice service…");
+    await refreshCaps();
+    status(voiceMode() === "server" ? "Voice service is back." : "The voice service is still resting. Your browser is listening for now.");
+  });
+
+  window.Lang?.onChange?.(() => updateEngine());
 
   // Spoken "yes" / "no" answers the read-back (English, Tamil, Hindi).
   const YES = /^(yes|yeah|yep|correct|right|ok(ay)?|sure|haan|han|ha|ji|aama|aamaa|aam|sari|seri|ஆமா|ஆமாம்|ஆம்|சரி|हाँ|हां|हा|जी|ठीक)(?![\p{L}\p{M}])/iu;
@@ -239,25 +315,76 @@
     else window.SaySure.ask(text);
   }
 
-  async function startListening() {
-    if (!navigator.mediaDevices?.getUserMedia || !window.MediaRecorder) {
-      status("This browser can't record audio. Please type your question.");
-      return;
+  // Text recognised in the browser: read numbers back first (server), or just ask.
+  async function heardInBrowser(raw) {
+    try {
+      const res = await fetch("/api/readback", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text: raw, language: lang() }) });
+      const body = await res.json();
+      if (!res.ok) throw new Error(body.error);
+      succeeded();
+      handleHeard(body.text, body.readback);
+    } catch {
+      succeeded();
+      handleHeard(raw, null);
     }
+  }
+
+  // ---------- silent backup: the browser listens too while the recording runs ----------
+  function startBackup() {
+    const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SR) return null;
+    const b = { finals: [], interim: "", ended: false, waiters: [], r: null };
+    try {
+      const r = new SR();
+      r.lang = window.Lang?.speech || "en-IN";
+      r.interimResults = true; r.continuous = true; r.maxAlternatives = 1;
+      r.onresult = (e) => {
+        let interim = "";
+        for (let i = e.resultIndex || 0; i < e.results.length; i++) {
+          const res = e.results[i];
+          const t = (res[0]?.transcript || "").trim();
+          if (res.isFinal) b.finals[i] = t; else interim += ` ${t}`;
+        }
+        b.interim = interim.trim();
+      };
+      r.onerror = () => {};             // a backup never complains
+      r.onend = () => { b.ended = true; b.waiters.splice(0).forEach((f) => f()); };
+      r.start();
+      b.r = r;
+    } catch { return null; }
+    return b;
+  }
+  const backupNow = (b) => (b ? (b.finals.filter(Boolean).join(" ").trim() || b.interim) : "");
+  // Stop the backup and wait briefly for its last words.
+  function backupText(b, waitMs = 900) {
+    if (!b) return Promise.resolve("");
+    return new Promise((resolve) => {
+      const done = () => resolve(backupNow(b));
+      if (b.ended) return done();
+      const t = setTimeout(done, waitMs);
+      b.waiters.push(() => { clearTimeout(t); done(); });
+      try { b.r.stop(); } catch { done(); }
+    });
+  }
+  function dropBackup(b) { if (b?.r) { b.r.onresult = null; try { b.r.abort ? b.r.abort() : b.r.stop(); } catch { /* ignore */ } } }
+
+  async function startListening() {
+    if (!canRecord()) { browserRecognition(); return; }
     let stream;
     try {
       stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
     } catch {
-      status("Microphone permission was denied. Allow it in your browser settings, or type instead.");
+      blocked("Microphone permission was denied. Allow it in your browser settings, or type instead.");
       return;
     }
-    const mime = ["audio/webm;codecs=opus", "audio/webm", "audio/mp4", "audio/ogg"].find((m) => MediaRecorder.isTypeSupported?.(m)) || "";
+    const mime = ["audio/webm;codecs=opus", "audio/webm", "audio/ogg;codecs=opus", "audio/mp4", "audio/ogg"].find((m) => MediaRecorder.isTypeSupported?.(m)) || "";
     const recorder = new MediaRecorder(stream, mime ? { mimeType: mime } : undefined);
     const chunks = [];
+    const backup = startBackup();
     recorder.ondataavailable = (e) => e.data.size && chunks.push(e.data);
     recorder.onstop = () => {
       if (recorder._discard) return;
-      onRecorded(new Blob(chunks, { type: recorder.mimeType || "audio/webm" }));
+      onRecorded(new Blob(chunks, { type: recorder.mimeType || "audio/webm" }), backup);
     };
 
     // Voice-activity detection with a noise floor measured in the first 0.4 s.
@@ -279,23 +406,25 @@
       if (!warned && base > 0.06) { warned = true; status("It's a bit noisy. Hold the phone closer and speak clearly."); }
       const threshold = Math.max(0.02, base * 2.2);
       if (rms > threshold) { heard = true; lastLoud = now; }
-      if (!heard && now - started > 8000) {        // nothing said
-        stopListening(true);
-        failed("I didn't hear anything. Tap the mic when you're ready.");
+      if (!heard && now - started > 8000) {        // the level never rose: check whether the browser caught words anyway
+        const b = stopListening(true);
+        backupText(b).then((t) => (t ? heardInBrowser(t) : failed("I didn't hear anything. Tap the mic when you're ready.")));
         return;
       }
       if ((heard && now - lastLoud > 1500) || now - started > 30000) { stopListening(); return; }
       rec.raf = requestAnimationFrame(tick);
     };
-    rec = { recorder, stream, ctx, raf: 0 };
+    rec = { recorder, stream, ctx, raf: 0, backup };
     recorder.start();
     micState(true);
     status("Listening… pause when you're done.");
     rec.raf = requestAnimationFrame(tick);
   }
 
+  // Returns the backup recogniser when the recording is discarded, so the caller can still use it.
   function stopListening(discard = false) {
-    if (!rec) return;
+    if (!rec) return null;
+    const backup = rec.backup;
     cancelAnimationFrame(rec.raf);
     rec.recorder._discard = discard;
     if (rec.recorder.state !== "inactive") rec.recorder.stop();
@@ -304,32 +433,47 @@
     rec = null;
     micState(false);
     $("mic").style.removeProperty("--level");
+    return discard ? backup : null;
   }
 
-  async function onRecorded(blob) {
+  async function onRecorded(blob, backup) {
     busy = true;
     $("mic").classList.add("busy");
     status("Understanding what you said…");
     try {
-      const fd = new FormData();
-      const ext = blob.type.includes("mp4") ? "mp4" : blob.type.includes("ogg") ? "ogg" : "webm";
-      fd.append("audio", blob, `speech.${ext}`);
-      if (sid()) fd.append("session_id", sid());
-      fd.append("language", lang());
-      const res = await fetch("/api/transcribe", { method: "POST", body: fd });
-      const body = await res.json().catch(() => ({}));
-      if ((res.status === 502 || res.status === 503) && window.SaySure) {
-        // OpenAI unavailable (quota, network): switch to the browser's own recognition
-        window.SaySure.state.aiDown = true;
-        const msg = "AI voice input isn't available right now, so I switched to your browser's speech recognition. Tap the mic and ask again.";
-        status(msg); speak(msg);
+      let res = null, body = {};
+      try {
+        const fd = new FormData();
+        const ext = blob.type.includes("mp4") ? "mp4" : blob.type.includes("ogg") ? "ogg" : "webm";
+        fd.append("audio", blob, `speech.${ext}`);
+        if (sid()) fd.append("session_id", sid());
+        fd.append("language", lang());
+        res = await fetch("/api/transcribe", { method: "POST", body: fd });
+        body = await res.json().catch(() => ({}));
+      } catch { res = null; }            // offline or the request failed
+
+      if (res?.ok && body.text) {
+        dropBackup(backup);
+        if (body.engine && window.SaySure) { st().caps = { ...(st().caps || {}), asr: true, asr_engine: body.engine }; updateEngine(); }
+        succeeded();
+        handleHeard(body.text, body.readback);
         return;
       }
-      if (!res.ok) throw new Error(body.error || "Sorry, I didn't catch that. Could you say it again?");
-      succeeded();
-      handleHeard(body.text, body.readback);
-    } catch (e) {
-      failed(e.message);
+      const serverDown = !res || res.status === 502 || res.status === 503;
+      if (serverDown) serverUnavailable(body);
+      // Never lose the question: use what the browser heard alongside the recording.
+      const fallback = await backupText(backup);
+      if (fallback) {
+        await heardInBrowser(fallback);
+        if (serverDown) status("Voice service busy, so your browser's transcript was used.");
+        return;
+      }
+      if (serverDown) {
+        if (hasBrowserSR()) failed("Voice service is busy. Tap the mic again: your browser will listen.");
+        else nudgeTyping(L("Voice service is busy. Please type your question."));
+        return;
+      }
+      failed(body.error || "Sorry, I didn't catch that. Could you say it again?");
     } finally {
       busy = false;
       $("mic").classList.remove("busy");
@@ -349,40 +493,27 @@
     $("confirm-yes").focus();
   }
 
-  // ---------- Basic mode: the browser's own speech recognition ----------
+  // ---------- the browser's own speech recognition ----------
   function browserRecognition() {
     const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
     if (!SR) {
-      status("Voice input in basic mode needs Chrome or Edge. Please type, or use any dictation tool.");
-      $("ask-input").focus();
+      nudgeTyping(L("Voice input here needs Chrome or Edge. Please type, or use any dictation tool."));
       return;
     }
     const r = new SR();
     r.lang = window.Lang?.speech || "en-IN"; r.interimResults = false; r.maxAlternatives = 1;
     micState(true);
     status("Listening… pause when you're done.");
-    r.onresult = async (e) => {
-      const raw = e.results[0][0].transcript;
-      try {
-        const res = await fetch("/api/readback", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text: raw, language: lang() }) });
-        const body = await res.json();
-        if (!res.ok) throw new Error(body.error);
-        succeeded();
-        handleHeard(body.text, body.readback);
-      } catch {
-        succeeded();
-        handleHeard(raw, null);
-      }
-    };
+    r.onresult = (e) => heardInBrowser(e.results[0][0].transcript);
     r.onerror = (e) => {
       if (e.error === "no-speech") failed("I didn't hear anything. Tap the mic when you're ready.");
-      else if (e.error === "not-allowed") status("Microphone permission was denied. Allow it in your browser settings, or type instead.");
-      else if (e.error === "network") failed("Speech recognition needs an internet connection.");
+      else if (e.error === "not-allowed" || e.error === "service-not-allowed") blocked("Microphone permission was denied. Allow it in your browser settings, or type instead.");
+      else if (e.error === "network") nudgeTyping(L("Speech recognition needs an internet connection. Please type your question."));
       else if (e.error !== "aborted") failed("Sorry, I didn't catch that. Could you say it again?");
     };
     r.onend = () => { micState(false); rec = null; };
     rec = { browser: r };
-    r.start();
+    try { r.start(); } catch { micState(false); rec = null; nudgeTyping(L("Please type your question.")); }
   }
 
   $("mic").addEventListener("click", () => {
@@ -391,13 +522,13 @@
     unlock();
     if (rec?.browser) { rec.browser.stop(); return; }
     if (rec) { stopListening(); return; }
-    const st = window.SaySure?.state;
-    if (st?.aiConfigured && st.caps?.asr !== false && !st.aiDown) startListening();
+    if (voiceMode() === "server") startListening();
     else browserRecognition();
   });
   $("stop-speaking").addEventListener("click", stop);
   document.addEventListener("keydown", (e) => { if (e.key === "Escape") stop(); });
 
   window.Voice = { speak, speakQueue, stop, pause, resume, jump, setSlow, isActive, isPlaying,
-                   unlock, runResult, handleHeard, get lastSpoken() { return lastSpoken; } };
+                   unlock, runResult, handleHeard, updateEngine, refreshCaps, voiceMode,
+                   get lastSpoken() { return lastSpoken; } };
 })();

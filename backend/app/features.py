@@ -30,12 +30,13 @@ async def quiz_start(request: Request):
         return error(404, "This session has ended. Please upload the document again.")
     provider = get_provider()
     qs = []
-    if provider is not None and not s.ai_down and s.mode == "ai":
+    from app.main import ai_ready, mark_ai_down
+    if ai_ready(s, provider) and s.mode == "ai":
         try:
             from app.i18n import language_line
             qs = await run_in_threadpool(ai_quiz, s.doc, provider, language_line(s.language))
         except ProviderError as e:
-            s.ai_down = str(e)
+            mark_ai_down(s, e, "quiz")
             qs = []
     if len(qs) < 2:
         qs = await run_in_threadpool(basic_quiz, s.doc, s.analysis, 3, s.language)

@@ -24,7 +24,8 @@ class Session:
     qa_log: list[dict] = field(default_factory=list)      # every answer with its source clauses
     nav_history: list[str] = field(default_factory=list)  # for "go back"
     current_clause: Optional[str] = None                  # clause the user is "on"
-    ai_down: Optional[str] = None                         # set when OpenAI failed; answers use basic mode
+    ai_down: Optional[str] = None                         # set when AI failed; answers use basic mode until it recovers
+    ai_down_at: float = 0.0
     base_analysis: Optional[Analysis] = None              # before personalisation
     role: Optional[str] = None                            # G6: tenant / owner / student / ...
     mode: str = "basic"                                   # "ai" or "basic" briefing
