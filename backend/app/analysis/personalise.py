@@ -2,8 +2,9 @@
 
 The same clause matters differently to different people: a 6-month lock-in is a
 big deal for a student tenant and protects an owner. A short role choice
-re-scores the rule-based flags with a one-line reason written for that person.
-Flags found only by the AI are left as they are.
+re-scores the flags with a one-line reason written for that person. Flags the AI found are
+re-scored too: each carries the topics its clause is about (lock-in, deposit, data...).
+Every agreement type has roles; reports and other non-agreements have none.
 """
 from __future__ import annotations
 
@@ -18,9 +19,14 @@ ROLES: dict[DocumentType, list[tuple[str, str]]] = {
     DocumentType.rental: [("tenant", "Tenant"), ("owner", "Owner")],
     DocumentType.employment: [("student", "Student or intern"), ("employee", "Employee")],
     DocumentType.loan: [("borrower", "Borrower"), ("guarantor", "Guarantor")],
+    DocumentType.insurance: [("policyholder", "Policyholder"), ("nominee", "Nominee")],
+    DocumentType.terms_of_service: [("user", "User or customer"), ("business", "Business or provider")],
+    DocumentType.other: [("user", "Person signing"), ("business", "Business or provider")],
 }
 ROLE_NAMES = {"tenant": "the tenant", "owner": "the owner", "student": "a student or intern",
-              "employee": "an employee", "borrower": "the borrower", "guarantor": "the guarantor"}
+              "employee": "an employee", "borrower": "the borrower", "guarantor": "the guarantor",
+              "policyholder": "the policyholder", "nominee": "the nominee",
+              "user": "the person signing", "business": "the business or provider"}
 
 # (role, rule key) -> (severity, reason written for that person)
 ADJUST: dict[tuple[str, str], tuple[str, str]] = {
@@ -47,12 +53,61 @@ ADJUST: dict[tuple[str, str], tuple[str, str]] = {
     ("guarantor", "personal_guarantee"): ("red", "As the guarantor, you would have to pay the full loan if the borrower does not."),
     ("guarantor", "recall"): ("red", "As the guarantor, you could be asked to pay everything at once."),
     ("guarantor", "hypothecation"): ("amber", "The borrower's goods are pledged, but you are still personally responsible."),
+    ("tenant", "arbitration"): ("amber", "If you and the owner disagree, this decides where and how it is settled."),
+    ("tenant", "indemnity"): ("amber", "You could have to cover the owner's losses or costs."),
+    ("owner", "auto_renewal"): ("amber", "It renews by itself, so give notice in time if you want the room back."),
+    ("owner", "arbitration"): ("green", "Disputes go to a process the agreement fixes in advance."),
+    ("employee", "liquidated_damages"): ("red", "Leaving before the bond period ends could cost you a large amount."),
+    ("employee", "lock_in"): ("amber", "You must stay for a minimum period."),
+    ("employee", "ip_outside_hours"): ("red", "Work you do in your own time could belong to the employer."),
+    ("employee", "arbitration"): ("amber", "Disputes with the employer go to a fixed place or process."),
+    ("student", "arbitration"): ("amber", "Disputes go to a fixed place or process, which may be far from you."),
+    ("borrower", "late_fee"): ("amber", "Late instalments add penal interest for you."),
+    ("borrower", "hypothecation"): ("amber", "Your goods or stock are pledged: the lender can take them if you default."),
+    ("borrower", "arbitration"): ("amber", "Disputes with the lender go to a fixed place or process."),
+    ("guarantor", "unilateral_change"): ("red", "The lender can change the loan terms, and you still guarantee all of it."),
+    ("guarantor", "late_fee"): ("amber", "Penal interest on missed instalments adds to what you may have to pay."),
+    ("guarantor", "prepayment"): ("green", "This is a charge for the borrower, not you."),
+    ("policyholder", "unilateral_change"): ("red", "The insurer can change the terms or premium without asking you."),
+    ("policyholder", "waiver"): ("red", "You give up a right you might need when you claim."),
+    ("policyholder", "auto_renewal"): ("amber", "The policy renews and the premium is charged by itself unless you stop it."),
+    ("policyholder", "recovery"): ("amber", "Money can be deducted from what the insurer pays you."),
+    ("policyholder", "data_sharing"): ("amber", "Your personal and health information can be shared."),
+    ("policyholder", "arbitration"): ("amber", "Claim disputes go to a fixed process before any court."),
+    ("policyholder", "late_fee"): ("amber", "A late premium can cost you extra or stop your cover."),
+    ("nominee", "waiver"): ("red", "A right you would need to make a claim may have been given up."),
+    ("nominee", "arbitration"): ("amber", "If a claim is refused, this decides how you can challenge it."),
+    ("nominee", "recovery"): ("amber", "Deductions reduce what you would receive."),
+    ("nominee", "auto_renewal"): ("green", "Automatic renewal keeps the cover, and your benefit, running."),
+    ("user", "data_sharing"): ("red", "Your personal data can be shared with others."),
+    ("user", "unilateral_change"): ("red", "They can change the terms or price without your agreement."),
+    ("user", "waiver"): ("red", "You give up a right, such as going to court or a class action."),
+    ("user", "indemnity"): ("red", "You could have to pay their costs or losses."),
+    ("user", "auto_renewal"): ("amber", "It renews and charges you again unless you cancel in time."),
+    ("user", "arbitration"): ("amber", "Disputes go to their chosen process or city."),
+    ("user", "late_fee"): ("amber", "Paying late costs you extra."),
+    ("user", "forfeit"): ("red", "You could lose money you have already paid."),
+    ("user", "lock_in"): ("amber", "You are tied in for a minimum period."),
+    ("business", "data_sharing"): ("amber", "You must handle customers' data as promised here, or you are exposed."),
+    ("business", "unilateral_change"): ("green", "This gives you, the provider, room to change terms."),
+    ("business", "waiver"): ("green", "This limits claims against you."),
+    ("business", "indemnity"): ("green", "This protects you: the customer covers certain losses."),
+    ("business", "auto_renewal"): ("green", "Renewals keep the customer without a new sign-up."),
+    ("business", "arbitration"): ("green", "Disputes go to the process you chose."),
+    ("business", "late_fee"): ("green", "This protects you against late payment."),
 }
 _RANK = {"red": 3, "amber": 2, "green": 1}
 
 
-def roles_for(dtype: DocumentType) -> list[dict]:
-    return [{"id": r, "label": label} for r, label in ROLES.get(dtype, [])]
+def role_name(role: str) -> str:
+    return ROLE_NAMES.get(role, role)
+
+
+def roles_for(dtype: DocumentType, agreement: bool = True) -> list[dict]:
+    """The sides a person can be on in this kind of agreement (none for reports, letters...)."""
+    if not agreement:
+        return []
+    return [{"id": r, "label": label} for r, label in ROLES.get(dtype, ROLES[DocumentType.other])]
 
 
 def personalise(base: Analysis, role: Optional[str]) -> Analysis:
@@ -70,3 +125,19 @@ def personalise(base: Analysis, role: Optional[str]) -> Analysis:
             f.escalate = False
     a.top_risks = top_risks(a.flags)
     return a
+
+
+def role_summary(analysis: Analysis, role: Optional[str], doc, lang: str = "en") -> Optional[str]:
+    """One spoken line for the briefing: who they are, and what matters most for them."""
+    if not role:
+        return None
+    from app import i18n
+    name = i18n.ROLE_NAMES.get(role, {}).get(i18n.norm(lang)) or ROLE_NAMES.get(role, role)
+    top = analysis.top_risks[:1]
+    if not top:
+        return i18n.t("role_summary_none", lang, role=name)
+    f = top[0]
+    c = doc.clause(f.clause)
+    ref = (c.ref if i18n.norm(lang) == "en" else i18n.ref(c, lang)) if c is not None else f.clause
+    n = len(analysis.top_risks)
+    return i18n.t("role_summary", lang, role=name, n=n, ref=ref, reason=i18n.reason(f.reason, lang))

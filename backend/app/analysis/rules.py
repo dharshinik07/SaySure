@@ -86,6 +86,33 @@ def check_clause(c: Clause) -> list[tuple[Rule, str]]:
     return [(rule, rule.reason) for rule in RULES if rule.pattern.search(text)]
 
 
+# Topics a clause is about, for personalising flags the AI found (no rule fired, but the subject is known)
+_TOPICS = {
+    "lock_in": r"lock[- ]?in|minimum (?:period|term|stay)",
+    "forfeit": r"forfeit|lose[sd]? (?:the|your|his|her)? ?deposit",
+    "liquidated_damages": r"liquidated damages|service bond|bond amount|bond period",
+    "unilateral_change": r"(?:revise|change|modify|amend|increase)[^.]{0,60}(?:at any time|sole discretion|without (?:notice|consent))",
+    "ip_outside_hours": r"intellectual property|inventions?|outside (?:office|working) hours",
+    "waiver": r"\bwaive",
+    "auto_renewal": r"renew",
+    "late_fee": r"late|overdue|penal interest|delay",
+    "increase": r"increase|escalat",
+    "prepayment": r"prepay|foreclos",
+    "recovery": r"recover|deduct",
+    "hypothecation": r"hypothecat|mortgag|lien|pledge",
+    "recall": r"recall|accelerat|become[s]? (?:immediately )?due",
+    "arbitration": r"arbitrat|jurisdiction|dispute",
+    "data_sharing": r"personal (?:data|information)|share[^.]{0,30}(?:data|information)|privacy",
+    "indemnity": r"indemnif|hold harmless",
+    "personal_guarantee": r"guarant",
+}
+
+
+def topic_keys(text: str) -> list[str]:
+    """Rule keys whose subject a clause is about (looser than the rules themselves)."""
+    return [k for k, p in _TOPICS.items() if re.search(p, text or "", re.IGNORECASE)]
+
+
 def rule_flags(clauses: list[Clause]) -> list[dict]:
     """One flag per clause (highest severity wins; reasons combined, max 2)."""
     flags = []

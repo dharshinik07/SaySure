@@ -59,13 +59,18 @@ def test_wrong_arithmetic_is_dropped_before_it_is_spoken():
     p = provider([{"text": "You would lose Rs. 30,000.", "source_clause": "6.3", "also_clauses": ["3.1"],
                    "calculation": "2 x 12,500 = 30,000"}])
     r = answer_question("If I leave after 4 months what do I lose?", d, idx, a, p, "en")
-    assert r.not_found and "does not add up" in r.verification[0]["reason"]
+    assert "does not add up" in r.verification[0]["reason"]
+    # the wrong sum is never said; the answer falls back to the document's own words, worked out correctly
+    assert "30,000" not in r.spoken and not any("30,000" in s.text for s in r.sentences)
+    assert not r.not_found and "6.3" in {s.clause for s in r.sentences} and "25,000" in r.lead + " ".join(s.calculation or "" for s in r.sentences)
 
 
 def test_number_not_in_any_cited_clause_is_dropped():
     d, a, idx = setup()
     p = provider([{"text": "The rent is Rs. 15,000.", "source_clause": "3.1", "also_clauses": [], "calculation": None}])
-    assert answer_question("rent?", d, idx, a, p, "en").not_found
+    r = answer_question("rent?", d, idx, a, p, "en")
+    assert "15,000" not in r.spoken                               # the invented number is never said
+    assert r.sentences[0].clause == "3.1" and "12,500" in r.sentences[0].text   # the clause's own figure instead
 
 
 def test_calculator_rejects_anything_but_arithmetic():

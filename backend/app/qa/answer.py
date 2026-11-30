@@ -1,6 +1,7 @@
 """Cited Q&A: retrieve -> answer with mandatory citations -> verification pass."""
 from __future__ import annotations
 
+import logging
 import re
 from typing import Optional
 
@@ -12,9 +13,11 @@ from app.llm import Provider
 from app.llm.schema import strict_schema
 from app.models.schemas import Clause, IngestedDocument
 from app.privacy.pii import mask
-from app.qa.prompts import ANSWER_CONTRACT, DOC_SYSTEM_NOTE, RUNTIME_SYSTEM_PROMPT
+from app.qa.prompts import ANSWER_CONTRACT, DOC_SYSTEM_NOTE, ROLE_NOTE, RUNTIME_SYSTEM_PROMPT, STRICT_RETRY
 from app.qa.retrieve import ClauseIndex
 from app.qa.verify import Claim, verify_claims
+
+log = logging.getLogger("saysure")
 
 NOT_FOUND = "This agreement does not mention that. You could ask the other party, or a lawyer, to be sure."
 NOT_FOUND_DOC = "This document does not mention that."
@@ -51,6 +54,7 @@ UNVERIFIED = ("I couldn't confirm an answer from the agreement's own words, so I
               "Try asking another way, or check with the other party or a lawyer.")
 ESCALATE = "This is important. Consider speaking to a lawyer or a trusted advisor before agreeing."
 OCR_NOTE = "This document was read from a scan or photo, so please check the numbers on screen."
+GROUNDED_NOTE = "Here is what the document itself says about this, with the clause for each line."
 
 
 class Clarify(BaseModel):
@@ -172,29 +176,85 @@ def needs_escalation(clause_ids: list[str], analysis: Optional[Analysis]) -> boo
     return any(cid in flagged and (flagged[cid].escalate or flagged[cid].severity == "red") for cid in clause_ids)
 
 
+def role_note(role: Optional[str], analysis: Optional[Analysis], doc: IngestedDocument) -> str:
+    """Tell the model who is asking, and the risks as rated for them (G6)."""
+    if not role:
+        return ""
+    from app.analysis.personalise import role_name
+    risks = []
+    for f in (analysis.top_risks if analysis else [])[:5]:
+        c = doc.clause(f.clause)
+        risks.append(f"- {c.name if c else f.clause} ({f.severity}): {f.reason}")
+    return ROLE_NOTE.format(role=role_name(role).upper(), risks="\n".join(risks) or "- none flagged")
+
+
+def _grounded_fallback(question: str, doc: IngestedDocument, index: ClauseIndex, analysis: Optional[Analysis],
+                       lang: str, role: Optional[str], need_intent: bool) -> Optional["AnswerResult"]:
+    """The document's own sentences for this question, when the model's answer could not be used.
+    need_intent: only when the question is clearly understood (an amount, a date, the parties...)."""
+    from app.qa.basic import basic_answer
+    r = basic_answer(question, doc, index, analysis, lang, role)
+    if r.not_found or not r.sentences or (need_intent and not r.intent):
+        return None
+    r.notices = ([OCR_NOTE] if doc.used_ocr else []) + [GROUNDED_NOTE]
+    return r
+
+
+def _ask_model(provider: Provider, system: str, user: str) -> "_LLMAnswer":
+    return _LLMAnswer.model_validate(provider.complete_json(system, user, strict_schema(_LLMAnswer), "cited_answer"))
+
+
 def answer_question(question: str, doc: IngestedDocument, index: ClauseIndex,
-                    analysis: Optional[Analysis], provider: Provider, lang: str = "en") -> AnswerResult:
+                    analysis: Optional[Analysis], provider: Provider, lang: str = "en",
+                    role: Optional[str] = None) -> AnswerResult:
     from app import i18n
-    retrieved = index.retrieve(question, k=8, max_total=14)
-    user = f"{document_context(doc, retrieved)}\n\nQUESTION: {mask(question)}"
+    relevant = index.relevant(question, k=8, max_total=14)
+    user = f"{document_context(doc, relevant)}\n\nQUESTION: {mask(question)}"
     from app.analysis.genre import detect
     g = detect(doc)
     note = "" if g.is_agreement else "\n\n" + DOC_SYSTEM_NOTE.format(label=f"{g.label}" + (f": {g.title}" if g.title else ""))
-    raw = provider.complete_json(f"{RUNTIME_SYSTEM_PROMPT}{note}\n\n{ANSWER_CONTRACT}\n{i18n.language_line(lang)}", user,
-                                 strict_schema(_LLMAnswer), "cited_answer")
-    out = _LLMAnswer.model_validate(raw)
+    who = role_note(role, analysis, doc) if g.is_agreement else ""
+    system = f"{RUNTIME_SYSTEM_PROMPT}{note}" + (f"\n\n{who}" if who else "") + f"\n\n{ANSWER_CONTRACT}\n{i18n.language_line(lang)}"
+    out = _ask_model(provider, system, user)
     notices = [OCR_NOTE] if doc.used_ocr else []
-    base = dict(question=question, retrieved=[c.clause_id for c in retrieved], notices=notices)
+    base = dict(question=question, retrieved=[c.clause_id for c in relevant], notices=notices)
+    ids = base["retrieved"]
 
     if out.clarify is not None and 2 <= len(out.clarify.options) and not out.claims:
         c = Clarify(question=out.clarify.question.strip(), options=[o.strip() for o in out.clarify.options[:3]])
         return AnswerResult(**base, kind="clarify", clarify=c, spoken=c.question)
 
     if out.not_found or not out.claims:
+        # The model can miss a plainly stated fact. If the question is clearly understood (an amount, a
+        # date, the parties...) and the document's own words answer it, give those, cited.
+        rescued = _grounded_fallback(question, doc, index, analysis, lang, role, need_intent=True)
+        if rescued is not None:
+            log.info("model said not found; answered from the document's own words (intent %s, clauses %s): %r",
+                     rescued.intent, [x.clause for x in rescued.sentences], question[:120])
+            rescued.retrieved = ids
+            return rescued
+        log.info("not found: %r (relevant clauses %s)", question[:120], ids)
         return AnswerResult(**base, not_found=True, spoken=not_found_text(doc, lang))
 
     kept, report = verify_claims(out.claims, doc.clauses, provider, mask(question))
     if not kept:
+        # One careful retry: closer to the clause's own words, numbers copied exactly.
+        reasons = "\n".join(f"- \"{r['claim'][:140]}\" (clause {r['clause']}): {r['reason']}" for r in report)
+        log.info("all claims rejected, retrying strictly: %r (relevant %s)\n%s", question[:120], ids, reasons)
+        retry = _ask_model(provider, system, f"{user}\n\n{STRICT_RETRY.format(reasons=reasons)}")
+        if retry.claims and not retry.not_found:
+            out = retry
+            kept, report2 = verify_claims(retry.claims, doc.clauses, provider, mask(question))
+            report = report + report2
+    if not kept:
+        rescued = _grounded_fallback(question, doc, index, analysis, lang, role, need_intent=False)
+        if rescued is not None and set(x.clause for x in rescued.sentences) & (set(ids) | {r["clause"] for r in report}):
+            log.info("unverified; answered from the document's own words (clauses %s): %r",
+                     [x.clause for x in rescued.sentences], question[:120])
+            rescued.retrieved, rescued.verification = ids, report
+            return rescued
+        log.info("unverified: %r (relevant %s) reasons: %s", question[:120], ids,
+                 "; ".join(f"{r['clause']}: {r['reason']}" for r in report))
         return AnswerResult(**base, not_found=True, spoken=i18n.t("unverified", lang), verification=report)
 
     sentences = to_sentences(kept, doc)

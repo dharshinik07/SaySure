@@ -238,6 +238,16 @@ def main() -> int:
             page.locator(".role-chip", has_text="Tenant").click()
             page.get_by_role("tab", name="Risks").click()
             check("D1 choosing 'Tenant' marks risks that hit you", lambda: expect(page.locator(".for-you").first).to_be_visible())
+            check("D1a choosing a role adds a 'For you' line to the briefing and says it",
+                  lambda: (expect(page.locator("#player-section")).to_have_text("For you"),
+                           page.wait_for_function("window.__spoken.some(s => s.text.includes('You are the tenant'))", timeout=6000)))
+            red_tenant = page.locator(".risk[data-sev='red']").count()
+            page.locator(".role-chip", has_text="Owner").click()
+            check("D1e switching to Owner re-rates the risks (the lock-in protects an owner)",
+                  lambda: (expect(page.locator(".risk[data-sev='red']")).not_to_have_count(red_tenant, timeout=5000),
+                           expect(page.locator('#paper .pc[data-pc="6.3"] .pc-stamp')).to_have_count(0)))
+            page.locator(".role-chip", has_text="Tenant").click()
+            expect(page.locator(".role-chip", has_text="Tenant")).to_have_attribute("aria-pressed", "true")
             page.evaluate("window.__spoken = []")
             page.click("#view-all")
             check("D1b 'Every clause' walks through the whole document",

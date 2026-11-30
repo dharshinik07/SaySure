@@ -39,7 +39,9 @@ Fonts: Mukta / Mukta Malar (Latin, Tamil, Devanagari) and Courier Prime, from Go
   switch language; quotes from an English document stay exact and are read with an English voice, the explanation
   with a Tamil or Hindi voice. Code-mixed speech works: "clause 6.3 medhuva padi", "kiraya kitna hai?", "wapas jao".
 - **"I'm the tenant"**: say or tap your role; risks are re-scored for you and marked *For you* (tenant/owner,
-  student/employee, borrower/guarantor).
+  student/employee, borrower/guarantor, policyholder/nominee, and person signing/business for terms and other
+  agreements). Risks the AI found are re-rated too, the briefing gains a spoken *For you* line, and the AI answers
+  your questions from your side.
 - **Quick check**: a short spoken quiz on what the document says; answer by voice ("the second one", "doosra wala") or tap.
   A wrong answer replays the clause.
 - **Reminders**: due dates and monthly payments become a calendar file (Google, Outlook, Apple) with an alert a day before.
@@ -121,6 +123,13 @@ Each capability goes to a service that has it; the browser covers the rest (spee
 `GET /api/health` lists the services, which one answered last, and any that are resting after an error.
 Its `capabilities` are live: `asr` is false while every speech-to-text service is resting, and
 `asr_engine` / `asr_retry_s` say who is listening and when a resting one is tried again.
+
+**Simple questions always get an answer when the document has one.** Short documents (up to 15 clauses or
+about 12,000 characters) go to the model whole with every question; long ones never fall back to the preamble alone.
+Verification compares numbers by value ("two months" = "2 months", "Rs. 1.5 lakh" = "Rs. 1,50,000") but still
+rejects a changed number. If the model says "not mentioned" on a clearly understood question (an amount, a date, the
+parties), or every claim fails the check twice, SaySure answers with the document's own cited sentences instead.
+Each not-found or unverified answer is logged with the clauses searched and the reasons.
 
 **Voice questions are never lost.** While SaySure records your question for the server, the browser's own
 speech recognition (Chrome, Edge) listens silently alongside it. If the server can't transcribe (quota, network,
@@ -210,8 +219,8 @@ Settings: `LOG_LEVEL`, `TRUST_PROXY` (use `X-Forwarded-For` for rate limits; def
 ```bash
 cd backend
 pip install -r requirements-dev.txt && playwright install chromium
-pytest                              # 252 unit + API tests (3 OCR tests skip without Tesseract)
-python -m tests.e2e.run_e2e         # 93 browser checks through the running app (both modes)
+pytest                              # 284 unit + API tests (3 OCR tests skip without Tesseract)
+python -m tests.e2e.run_e2e         # 95 browser checks through the running app (both modes)
 python scripts/eval_extraction.py   # risk-flag / extraction evaluation vs. gold labels
 ```
 
@@ -259,7 +268,7 @@ question  -> mishearing fixes -> navigation command? -> BM25 retrieval over clau
 | POST | `/api/sessions/{id}/analyze` | `{"language"}`. Briefing, risks and obligations (basic or AI) |
 | POST | `/api/sessions/{id}/ask` | `{"text","language"}`. Returns a navigation result, a role change or a cited answer |
 | POST | `/api/sessions/{id}/language` | `{"language": "en"/"ta"/"hi"}`. Re-makes the briefing in that language |
-| POST | `/api/sessions/{id}/role` | `{"role"}`. Re-scores risks for the user's side |
+| POST | `/api/sessions/{id}/role` | `{"role"}`. Re-scores risks for the user's side, adds a *For you* briefing line, and returns a spoken confirmation |
 | POST | `/api/sessions/{id}/quiz`, `/quiz/answer` | Comprehension check |
 | GET | `/api/sessions/{id}/calendar.ics` | Reminders for due dates and monthly payments |
 | POST | `/api/sessions/{id}/compare` | `file`: the other version. Returns what changed |

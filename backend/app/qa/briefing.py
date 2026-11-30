@@ -84,7 +84,7 @@ CLOSING_SEGMENT = Segment(heading="Your turn", say=f"{CLOSING} Tap the mic and a
 
 def build_segments(doc: IngestedDocument, sections: list[BriefingSection], intro: list[str],
                    analysis: Optional[Analysis], parts: Callable[[list[CitedSentence]], list[str]],
-                   lang: str = "en") -> list[Segment]:
+                   lang: str = "en", role: Optional[str] = None) -> list[Segment]:
     from app import i18n
     from app.privacy.speech import speakable
     h = lambda x: i18n.heading(x, lang)  # noqa: E731
@@ -93,6 +93,15 @@ def build_segments(doc: IngestedDocument, sections: list[BriefingSection], intro
         for s, say in zip(sec.sentences, parts(sec.sentences)):
             segs.append(Segment(heading=h(sec.heading), say=speakable(say), text=s.text, clause=s.clause,
                                 page=s.page, citation=s.citation))
+    if analysis is not None and role:
+        from app.analysis.personalise import role_summary
+        line = role_summary(analysis, role, doc, lang)
+        if line:
+            top = analysis.top_risks[:1]
+            c = doc.clause(top[0].clause) if top else None
+            segs.append(Segment(heading=h("For you"), say=line, text=line, clause=c.clause_id if c else None,
+                                page=c.page_start if c else None, citation=c.citation if c else None,
+                                severity=top[0].severity if top else None))
     if analysis is not None:
         for f in analysis.top_risks[:3]:
             c = doc.clause(f.clause)

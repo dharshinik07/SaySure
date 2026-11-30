@@ -279,7 +279,7 @@ def basic_briefing(doc: IngestedDocument, analysis: Analysis, lang: str = "en", 
     if short:
         intro.append(short)
     segments = build_segments(doc, sections, intro, analysis, lambda ss: quote_parts(ss[:1], lang) + plain_parts(ss[1:], lang)
-                              if ss and ss[0].clause == "preamble" else plain_parts(ss, lang), lang)
+                              if ss and ss[0].clause == "preamble" else plain_parts(ss, lang), lang, role)
     risks = risks_sentence(analysis, doc=doc, lang=lang)
     texts = [s.text for sec in sections for s in sec.sentences]
     return Briefing(segments=segments, sections=sections, risks_spoken=risks, spoken=" ".join(s.say for s in segments),

@@ -420,6 +420,7 @@
     renderTranscript();
     renderRisks();
     renderObligations();
+    renderPaper();          // the stamps on the original follow the new ratings
     return resumeAt;
   }
 
@@ -444,9 +445,13 @@
         method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ role }),
       });
       applyAnalysis(r);
-      const label = (state.roles.find((x) => x.id === role) || {}).label;
-      speak(role ? `Got it. I've adjusted the risks for you as the ${label.toLowerCase()}.` : "Okay, showing general risks.");
-    } catch (e) { speak(e.message); }
+      // Show and say what changed for them: the "For you" line of the new briefing
+      const list = segs();
+      const i = list.findIndex((x) => x.heading === L("For you") || /^(For you|உங்களுக்கு|आपके लिए)$/.test(x.heading));
+      if (i >= 0) showSegment(i, false);
+      const said = r.spoken || (role ? L("Got it. I've adjusted the risks for you.") : L("Okay, showing general risks."));
+      speak(i >= 0 ? `${said} ${list[i].say}` : said);
+    } catch (e) { setStatus($("mic-status"), e.message, true); }
   }
   $("role-chips").addEventListener("click", (e) => {
     const b = e.target.closest("[data-role]");

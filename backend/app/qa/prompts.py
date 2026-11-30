@@ -82,10 +82,31 @@ risks of signing. Its parts are sections, not clauses. If it does not cover the 
 when that helps (for example a problem in one section and the proposed fix in another)."""
 
 VERIFY_SYSTEM = """You check claims against the exact clause text they cite.
-A claim is supported if the cited text states it (plain-English rewording is fine), or if it is a correct,
-direct application of the cited text to facts the user gave in their question (for example: the clause sets
-an 11-month lock-in and forfeits the deposit on leaving during it; the user says 4 months; "you would lose
-the deposit" is supported). A calculation marked as checked is correct arithmetic.
+A claim is SUPPORTED if any of these is true:
+- the cited text states it, in any wording: a plain-English summary or simpler words are fine
+  ("the Tenant shall remit" = "you pay"; "forfeit" = "lose");
+- it combines facts from the cited clauses correctly (an amount from one and its due date from another);
+- it is a correct, direct application of the cited text to facts the user gave in their question (the clause
+  sets an 11-month lock-in and forfeits the deposit on leaving during it; the user says 4 months; "you would
+  lose the deposit" is supported);
+- it gives a number in another form that means the same: "two" = "2", "thirty days" = "30 days",
+  "Rs. 1.5 lakh" = "Rs. 1,50,000", "one year" = "12 months", "18 per cent" = "18%".
+A calculation marked as checked is correct arithmetic. Judge meaning, not wording: do not reject a claim
+only because it is shorter, simpler or addresses the reader as "you".
 It is NOT supported if it adds facts, numbers, dates, conditions or conclusions that neither the cited text
-nor the user's question provides, or if it ignores a condition in the cited text that changes the result.
-Return one verdict per claim, in the same order, using the given index."""
+nor the user's question provides, changes a number, or ignores a condition in the cited text that changes
+the result.
+Return one verdict per claim, in the same order, using the given index; give a short reason."""
+
+STRICT_RETRY = """YOUR PREVIOUS ANSWER COULD NOT BE CHECKED against the document, so answer again more carefully:
+- Every claim must be directly stated in the clause you cite; keep each claim close to the clause's own words.
+- Copy every amount, date and period exactly as written in that clause.
+- Cite the clause that actually contains the fact (use also_clauses when a sentence relies on two clauses).
+- No calculations or conclusions beyond what the clause says.
+Why the previous claims were rejected:
+{reasons}"""
+
+ROLE_NOTE = """THE USER IS {role}. Answer from their side: say what each point means for them, what they must do,
+what it could cost them, and what protects them. When a clause works differently for the other party, say
+which side it favours. Their main risks, as rated for them:
+{risks}"""

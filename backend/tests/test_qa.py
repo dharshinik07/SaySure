@@ -247,4 +247,5 @@ def test_clarify_needs_two_options(rental):
     provider = ScriptedProvider({"cited_answer": {"not_found": True, "claims": [], "follow_up": None,
                                                   "clarify": {"question": "Which?", "options": ["Only one"]}}})
     r = answer_question("deposit?", rental, ClauseIndex(rental), None, provider)
-    assert r.kind == "answer" and r.not_found
+    assert r.kind == "answer" and r.clarify is None               # one option is not a choice
+    assert r.sentences[0].clause == "4.1" and "50,000" in r.sentences[0].text   # the model gave up; the deposit clause answers

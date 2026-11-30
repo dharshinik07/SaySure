@@ -58,9 +58,11 @@ def merge_flags(doc: IngestedDocument, rules: list[dict], ex: Optional[Extractio
                     cur.severity = f.severity.value
                 cur.escalate = cur.escalate or esc
             else:
+                from app.analysis.rules import topic_keys
                 by_clause[f.clause] = RiskFlag(
                     clause=f.clause, page=c.page_start, clause_title=c.title,
                     severity=f.severity.value, reason=f.reason, source="ai", escalate=esc,
+                    rules=topic_keys(f"{c.title or ''} {c.text} {f.reason}"),  # so a role can re-rate it
                 )
     from app.analysis.ask_questions import questions_for
     for f in by_clause.values():

@@ -1,6 +1,10 @@
 """Retrieval over clause-segmented chunks (BM25), plus the clauses each hit
 cross-references and the preamble (parties). In-memory: documents live only
-for the session in this hackathon cut, so no vector database is needed."""
+for the session in this hackathon cut, so no vector database is needed.
+
+relevant(): the clauses that match the question (with a sensible fallback when little matches).
+retrieve(): relevant() padded with every other clause for short documents, so an answer is never
+missed just because the question used different words from the document."""
 from __future__ import annotations
 
 import math
@@ -39,6 +43,34 @@ _SYNONYMS = {
     "interest": ["rate", "penal"],
     "emi": ["instalment", "installment", "repayment"],
     "guarantee": ["guarantor", "guarantees", "guarantee"],
+    # broad and simple questions
+    "summary": ["purpose", "agreement", "between", "overview", "introduction", "scope", "conclusion"],
+    "summarise": ["purpose", "agreement", "between", "overview", "introduction", "scope", "conclusion"],
+    "summarize": ["purpose", "agreement", "between", "overview", "introduction", "scope", "conclusion"],
+    "overview": ["purpose", "agreement", "between", "introduction", "scope"],
+    "parties": ["between", "party", "owner", "tenant", "borrower", "lender", "employer", "company", "name"],
+    "party": ["between", "owner", "tenant", "borrower", "lender", "employer", "company"],
+    "date": ["dated", "day", "effective", "commence", "start", "due", "deadline", "expiry", "until"],
+    "dates": ["dated", "day", "effective", "commence", "start", "due", "deadline", "expiry"],
+    "total": ["amount", "sum", "rent", "fee", "charge", "payment", "deposit"],
+    "cost": ["fee", "charge", "price", "amount", "payment", "rent", "rs", "rupees"],
+    "costs": ["fee", "charge", "price", "amount", "payment", "rent", "rs", "rupees"],
+    "price": ["fee", "charge", "amount", "rs", "rupees"],
+    "duration": ["term", "period", "months", "years", "tenure", "until", "ending"],
+    "long": ["term", "period", "months", "years", "tenure", "duration"],
+    "rules": ["shall", "must", "prohibited", "condition", "conditions", "obligations", "use", "only"],
+    "rule": ["shall", "must", "prohibited", "condition", "obligations"],
+    "allowed": ["permitted", "may", "prohibited", "consent", "only"],
+    "say": ["purpose", "agreement", "overview", "introduction", "summary"],
+}
+
+# Question words that are stop words on their own but say what kind of answer is wanted
+_BROAD = {
+    "who": ["party", "parties", "between", "owner", "tenant", "borrower", "lender", "employer", "company", "name"],
+    "when": ["date", "dated", "day", "due", "start", "commence", "effective", "expiry", "deadline", "month"],
+    "about": ["purpose", "agreement", "between", "overview", "introduction", "scope", "summary"],
+    "much": ["amount", "rs", "rupees", "fee", "charge", "cost", "price", "rent", "payment"],
+    "many": ["number", "months", "days", "instalments"],
 }
 
 
@@ -54,11 +86,19 @@ def _stem(w: str) -> str:
 
 def tokens(text: str, expand: bool = False) -> list[str]:
     from app.voice.normalize import translate_terms  # Tamil/Hindi everyday words -> agreement words
-    words = [w for w in re.findall(r"[a-z]+|\d+", translate_terms(text).lower()) if w not in _STOP]
+    raw = re.findall(r"[a-z]+|\d+", translate_terms(text).lower())
+    words = [w for w in raw if w not in _STOP]
     if expand:
         extra = [s for w in words for s in _SYNONYMS.get(w, [])]
         words += extra
     return [_stem(w) for w in words]
+
+
+def broad_tokens(text: str) -> list[str]:
+    """What a broad question word ("who", "when", "how much", "about") asks for."""
+    from app.voice.normalize import translate_terms
+    raw = re.findall(r"[a-z]+", translate_terms(text).lower())
+    return [_stem(x) for w in raw for x in _BROAD.get(w, [])]
 
 
 class ClauseIndex:
@@ -78,6 +118,9 @@ class ClauseIndex:
         weights = {t: 1.0 for t in own}
         for t in tokens(query, expand=True):
             weights.setdefault(t, 0.5)  # synonyms count, but less than the user's own words
+        if len(own) <= 2:  # a short or broad question: its question word says what is wanted
+            for t in broad_tokens(query):
+                weights.setdefault(t, 0.25)
         out = []
         for c, d, ln in zip(self.clauses, self.docs, self.lens):
             s = 0.0
@@ -91,8 +134,21 @@ class ClauseIndex:
             out.append((s, c))
         return sorted(out, key=lambda x: -x[0])
 
-    def retrieve(self, query: str, k: int = 6, max_total: int = 10) -> list[Clause]:
-        hits = [c for s, c in self.score(query)[:k] if s > 0]
+    SMALL_CLAUSES = 15
+    SMALL_CHARS = 12_000
+
+    @property
+    def small(self) -> bool:
+        """Short enough to hand over whole: every clause goes to the model with the question."""
+        content = [c for c in self.clauses if c.text]
+        return len(content) <= self.SMALL_CLAUSES or sum(len(c.text) for c in content) <= self.SMALL_CHARS
+
+    def relevant(self, query: str, k: int = 6, max_total: int = 10) -> list[Clause]:
+        """Clauses that match the question, the clauses they refer to, their headings and the preamble.
+        When little matches (a broad or oddly worded question), the opening, the main titled sections
+        and the best-scoring clauses are added, so the answer is never built on the preamble alone."""
+        scored = self.score(query)
+        hits = [c for s, c in scored[:k] if s > 0]
         picked: list[Clause] = []
 
         def add(c):
@@ -115,5 +171,23 @@ class ClauseIndex:
                 if parent is not None and parent.text:
                     add(parent)
         add(pre)
+        if len([c for c in picked if c.clause_id != "preamble"]) < 3:
+            content = [c for c in self.clauses if c.text and c.clause_id != "preamble"]
+            for c in content[:2]:                                   # the opening says what it is
+                add(c)
+            for c in [c for c in content if c.title and not c.parent_id][:4]:   # the main sections
+                add(c)
+            for s, c in scored:                                      # then whatever scored best
+                if len(picked) >= max(4, min(max_total, 6)):
+                    break
+                if c.text:
+                    add(c)
+        order = {c.clause_id: i for i, c in enumerate(self.doc.clauses)}
+        return sorted(picked, key=lambda c: order[c.clause_id])
+
+    def retrieve(self, query: str, k: int = 6, max_total: int = 10, pad: bool = True) -> list[Clause]:
+        picked = self.relevant(query, k, max_total)
+        if pad and self.small:  # short document: nothing is left out
+            picked = picked + [c for c in self.clauses if c.text and c not in picked]
         order = {c.clause_id: i for i, c in enumerate(self.doc.clauses)}
         return sorted(picked, key=lambda c: order[c.clause_id])

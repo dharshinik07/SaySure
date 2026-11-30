@@ -42,16 +42,79 @@ class _Verdicts(BaseModel):
 
 # amounts / long numbers: "12,500", "1,50,000", "18076", "18%", "2.5"
 _AMOUNT = re.compile(r"\d{1,3}(?:,\d{2,3})+(?:\.\d+)?|\d{3,}(?:\.\d+)?|\d+(?:\.\d+)?\s*%")
+# small numbers that matter because of their unit: "2 months", "15 days", "6-month", "36 instalments"
+_COUNTED = re.compile(r"(\d+(?:\.\d+)?)\s*-?\s*(?:months?|days?|years?|weeks?|instal+ments?|hours?)\b", re.I)
+_ANY_NUMBER = re.compile(r"\d+(?:\.\d+)?")
+
+_UNITS = {w: i for i, w in enumerate("zero one two three four five six seven eight nine ten eleven twelve thirteen "
+                                     "fourteen fifteen sixteen seventeen eighteen nineteen".split())}
+_TENS = {w: 10 * i for i, w in enumerate("_ _ twenty thirty forty fifty sixty seventy eighty ninety".split()) if i >= 2}
+_SCALES = {"hundred": 100, "thousand": 1_000, "lakh": 100_000, "lakhs": 100_000, "crore": 10_000_000, "crores": 10_000_000}
+_NUM_WORD = "|".join(list(_UNITS) + list(_TENS) + list(_SCALES))
+_WORD_RUN = re.compile(rf"\b(?:{_NUM_WORD})(?:(?:\s+and\s+|[\s-]+)(?:{_NUM_WORD}))*\b", re.I)
 
 
-def numbers_in_text(claim: str, clause_text: str, extra: tuple[str, ...] = ()) -> bool:
-    plain = clause_text.replace(",", "").replace(" ", "")
-    ok = {e.replace(",", "") for e in extra}
-    for n in _AMOUNT.findall(claim):
-        key = n.replace(",", "").replace(" ", "")
-        if key not in plain and key not in ok and key.rstrip("%") not in ok:
-            return False
-    return True
+def _words_value(run: str) -> Optional[int]:
+    total, current = 0, 0
+    for w in re.split(r"[\s-]+", run.lower()):
+        if w == "and" or not w:
+            continue
+        if w in _UNITS:
+            current += _UNITS[w]
+        elif w in _TENS:
+            current += _TENS[w]
+        elif w == "hundred":
+            current = (current or 1) * 100
+        elif w in _SCALES:
+            total += (current or 1) * _SCALES[w]
+            current = 0
+        else:
+            return None
+    return total + current
+
+
+def _fmt(x: float) -> str:
+    return str(int(x)) if float(x).is_integer() else f"{x:.4f}".rstrip("0").rstrip(".")
+
+
+def normalize_numbers(text: str) -> str:
+    """Write numbers one way so a correct paraphrase isn't rejected: "two months" -> "2 months",
+    "Rs. 1.5 lakh" -> "150000", "18 per cent" -> "18%", "25,000.00" -> "25000", "12,500/-" -> "12500"."""
+    t = re.sub(r"(?<=\d),(?=\d)", "", text)                                # Indian and western commas
+    t = re.sub(r"(\d+(?:\.\d+)?)\s*(lakhs?|lacs?|crores?|cr)\b",
+               lambda m: _fmt(float(m.group(1)) * (100_000 if m.group(2).lower().startswith("la") else 10_000_000)), t, flags=re.I)
+    t = _WORD_RUN.sub(lambda m: _fmt(v) if (v := _words_value(m.group(0))) is not None else m.group(0), t)
+    t = re.sub(r"(\d+)\.0+\b", r"\1", t)                                    # 25000.00 -> 25000
+    t = re.sub(r"\s*per\s*-?\s*cent\b|\s*percent\b", "%", t, flags=re.I)
+    return t
+
+
+def _numbers(text: str) -> set[str]:
+    return {_fmt(float(n)) for n in _ANY_NUMBER.findall(text)}
+
+
+def _with_derived(have: set[str]) -> set[str]:
+    derived = set()
+    for n in have:  # the same period said another way: 1 year = 12 months, 2 weeks = 14 days
+        x = float(n)
+        derived |= {_fmt(x * 12), _fmt(x * 7)}
+        if x % 12 == 0:
+            derived.add(_fmt(x / 12))
+        if x % 7 == 0:
+            derived.add(_fmt(x / 7))
+    return have | derived
+
+
+def numbers_in_text(claim: str, clause_text: str, extra: tuple[str, ...] = (), context: str = "") -> bool:
+    """Amounts and percentages in the claim must be in the cited text (or the question, or a checked
+    calculation). Counted periods ("6 months", "15 days") must be in the cited text or, when given,
+    elsewhere in the document (a claim often names the lock-in from the clause next door).
+    Numbers are compared by value, however they are written ("two" = "2", "1.5 lakh" = "1,50,000")."""
+    have = _with_derived(_numbers(normalize_numbers(clause_text)) | _numbers(normalize_numbers(" ".join(extra))))
+    near = have | _with_derived(_numbers(normalize_numbers(context))) if context else have
+    c = normalize_numbers(claim)
+    return (all(_fmt(float(n.rstrip("%").strip())) in have for n in _AMOUNT.findall(c))
+            and all(_fmt(float(n)) in near for n in _COUNTED.findall(c)))
 
 
 _CALC_OK = re.compile(r"^[\d\s,.+\-*/()x×÷%]+$")
@@ -97,7 +160,8 @@ def verify_claims(claims: list[Claim], allowed: list[Clause], provider: Optional
     report: list[dict] = []
     kept: list[Claim] = []
     pending: list[Claim] = []
-    asked = tuple(re.findall(r"\d[\d,]*(?:\.\d+)?", question))
+    asked = tuple(re.findall(r"\d[\d,]*(?:\.\d+)?", normalize_numbers(question)))
+    doc_text = " ".join(f"{c.title or ''} {c.text}" for c in allowed)
     for cl in claims:
         cl.also_clauses = [x for x in cl.also_clauses if x in by_id and x != cl.source_clause][:3]
         c = by_id.get(cl.source_clause)
@@ -107,7 +171,7 @@ def verify_claims(claims: list[Claim], allowed: list[Clause], provider: Optional
         elif calc is None:
             report.append({"claim": cl.text, "clause": cl.source_clause, "supported": False, "reason": f"the calculation does not add up: {cl.calculation}"})
         elif not numbers_in_text(cl.text, " ".join(f"{by_id[i].title or ''} {by_id[i].text}" for i in cl.cited() if i in by_id),
-                                 asked + tuple(calc)):
+                                 asked + tuple(calc), doc_text):
             report.append({"claim": cl.text, "clause": cl.source_clause, "supported": False, "reason": "a number in the claim is not in the cited clauses"})
         else:
             pending.append(cl)

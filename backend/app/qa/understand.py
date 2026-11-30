@@ -767,7 +767,7 @@ def define(q, doc, role) -> Optional[Understood]:
 
 INTENTS = [
     ("explain", r"\b(explain|meaning of|mean|simple words|simplify|in simple)\b.*\b(clause|section|para(?:graph)?|point)\s+\d|\b(clause|section)\s+\d+(?:\.\d+)*\b.*\b(mean|explain|simple)"),
-    ("overview", r"\bsummar|\b(overview|what is this|what's this|about this|what does (?:this|it) say|main points|key points|tell me about|explain (?:this|the|it|everything)|in short|gist|tl;?dr|what kind of)\b"),
+    ("overview", r"\bsummar|\b(overview|what is this|what's this|about this|what does (?:this|it|the (?:document|agreement|contract|paper)) say|what is (?:it|this document|this agreement) about|main points|key points|tell me about|explain (?:this|the|it|everything)|in short|gist|tl;?dr|what kind of)\b"),
     ("risks", r"\b(risk|risky|worry|worried|catch|hidden|unfair|red flag|danger|careful|watch out|problem|trap|bad clause|should i sign|safe to sign|anything wrong)\b"),
     ("leave", _LEAVE + r"|\bearly exit\b|\bbreak the (?:lease|agreement)\b"),
     ("define", r"(\bmean|\bmeaning\b|\bdefin|\bwhat(?: is|'s) an? )\b.*\b(" + "|".join(re.escape(k.split()[0]) for k in GLOSSARY) + r")"
@@ -775,9 +775,9 @@ INTENTS = [
     ("who", r"^\s*who\b|\bparties\b"),
     ("consequence", r"\bwhat (?:happens|will happen|if)\b|\bif (?:i|we|the|my)\b.*\?$|\bif (?:i|we) (?:miss|don't|do not|fail|pay late|default|break|delay)"),
     ("permission", r"^\s*(can|could|may|am|is|are)\s+(i|we|my|the|they|he|she|it)\b.*|\ballowed\b|\bpermitted\b"),
-    ("obligations", r"\b(must i|do i have to|have to|am i required|my (?:duties|responsibilit|obligations)|what (?:do|should) i (?:need to )?do|obligation)"),
+    ("obligations", r"\b(must i|do i have to|have to|am i required|my (?:duties|responsibilit|obligations)|what (?:do|should) i (?:need to )?do|obligation|rules?|conditions|dos and don'?ts|not allowed|what am i (?:not )?allowed)"),
     ("dates", r"^\s*when\b|\bdue date|\bdeadline|\bby when\b|\bwhen (?:is|do|should|must)\b"),
-    ("money", r"\b(how much|amount|cost|price|fee|fees|charge|charges|rent|deposit|salary|stipend|emi|instal|interest|penalt|fine|pay)\b"),
+    ("money", r"\b(how much|amount|amounts|total|cost|costs|price|fee|fees|charge|charges|rent|deposit|salary|stipend|emi|instal|interest|penalt|fine|pay)\b"),
     ("period", r"\b(how long|period|lock[- ]?in|notice|duration|tenure|term|bond|probation|valid)\b"),
     ("dates", r"\b(when|date|dates|deadline|due|by when|last day)\b"),
 ]

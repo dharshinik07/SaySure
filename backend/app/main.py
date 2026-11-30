@@ -71,6 +71,11 @@ def _genre(doc) -> dict:
     return {"agreement": g.is_agreement, "kind": g.kind, "label": g.label, "title": g.title}
 
 
+def _roles(s) -> list[dict]:
+    """Sides of this agreement the user can choose (G6); none for a report, letter or recording."""
+    return [] if s.verbal else roles_for(s.analysis.document_type, looks_like_agreement(s.doc))
+
+
 def _doc_payload(s) -> dict:
     d = s.doc
     return {
@@ -88,7 +93,7 @@ def _doc_payload(s) -> dict:
             for c in d.clauses
         ],
         "analysis": json.loads(s.analysis.model_dump_json()),
-        "roles": roles_for(s.analysis.document_type),
+        "roles": _roles(s),
         "ai_configured": get_provider() is not None,
         "capabilities": capabilities(),
     }
@@ -193,7 +198,7 @@ def rebuild_briefing(s):
     else:
         b, doc = s.briefing, s.doc
         b.segments = build_segments(doc, b.sections, [], s.analysis if looks_like_agreement(doc) else None,
-                                    lambda ss: say_parts(ss, doc, s.language), s.language)
+                                    lambda ss: say_parts(ss, doc, s.language), s.language, s.role)
         b.spoken = " ".join(x.say for x in b.segments)
     return s.briefing
 
@@ -215,7 +220,7 @@ def _timeline(s):
 def analysis_payload(s, notice) -> dict:
     return {"mode": s.mode, "analysis": json.loads(s.analysis.model_dump_json()),
             "briefing": json.loads(s.briefing.model_dump_json()), "timeline": _timeline(s),
-            "notice": notice, "role": s.role, "roles": roles_for(s.analysis.document_type), "language": s.language,
+            "notice": notice, "role": s.role, "roles": _roles(s), "language": s.language,
             "capabilities": capabilities()}
 
 
@@ -287,10 +292,13 @@ async def set_role(request: Request):
         return error(404, "This session has ended. Please upload the document again.")
     body = await request.json()
     role = body.get("role") or None
-    if role is not None and role not in {r["id"] for r in roles_for(s.analysis.document_type)}:
+    if role is not None and role not in {r["id"] for r in _roles(s)}:
         return error(400, "That role doesn't fit this document.")
     await run_in_threadpool(apply_role, s, role)
-    return JSONResponse(analysis_payload(s, None))
+    payload = analysis_payload(s, None)
+    payload["spoken"] = (i18n.t("role_set", s.language, role=i18n.ROLE_NAMES[role][i18n.norm(s.language)])
+                         if role else i18n.t("role_cleared", s.language))
+    return JSONResponse(payload)
 
 
 _ROLE_WORDS = {"tenant": "tenant", "renter": "tenant", "owner": "owner", "landlord": "owner",
@@ -305,7 +313,7 @@ def parse_role(text: str, s):
     if not m:
         return None
     role = _ROLE_WORDS.get(m.group(1).lower())
-    if role is None or role not in {r["id"] for r in roles_for(s.analysis.document_type)}:
+    if role is None or role not in {r["id"] for r in _roles(s)}:
         return None
     return {"kind": "role", "role": role,
             "spoken": i18n.t("role_set", s.language, role=i18n.ROLE_NAMES[role][i18n.norm(s.language)])}
@@ -340,7 +348,7 @@ async def ask(request: Request):
     result, mode = None, "basic"
     if ai_ready(s, provider):
         try:
-            result = await run_in_threadpool(answer_question, text, s.doc, s.index, s.analysis, provider, s.language)
+            result = await run_in_threadpool(answer_question, text, s.doc, s.index, s.analysis, provider, s.language, s.role)
             mode = "ai"
             if s.ai_down:
                 log.info("AI is answering again in session %s", s.id[:6])
