@@ -311,6 +311,8 @@
       `<li><b>${esc(nameOf(c))}</b> ${esc(c.title || "")} <span class="outline-text">${esc((c.text || "").slice(0, 160))}${c.text.length > 160 ? "…" : ""}</span> <span class="sub">(p. ${c.page_start})</span></li>`
     ).join("");
     renderRoles();
+    state.answering = null;
+    playerMode("brief");
     $("tab-risks").hidden = !state.analysis.flags.length && type === "other";
     const tl = state.timeline;
     $("tab-obligations").hidden = type === "other" && !(tl && (tl.recurring.length || tl.dated.length || tl.triggers.length));
@@ -341,10 +343,43 @@
       const stamp = sev[c.clause_id] ? `<span class="pc-stamp ${sev[c.clause_id]}">${esc(L(sev[c.clause_id] === "red" ? "Serious" : "Check"))}</span>` : "";
       const explain = c.text && !["preamble", "signatures"].includes(c.clause_id)
         ? `<button type="button" class="pc-explain" data-explain="${esc(c.clause_id)}">${esc(L("Explain this"))}</button>` : "";
-      return `<div class="pc${c.parent_id ? " child" : ""}${c.text ? "" : " head"}${stamp ? " flagged" : ""}" data-pc="${esc(c.clause_id)}">` +
-        `<span class="pc-id">${esc(id)}</span><div class="pc-text">${c.title ? `<span class="pc-title">${esc(c.title)}</span>` : ""}${esc(c.text || "")}</div>${stamp}${explain}</div>`;
+      return `<div class="pc${c.parent_id ? " child" : ""}${c.text ? "" : " head"}${stamp ? ` flagged ${sev[c.clause_id]}` : ""}" data-pc="${esc(c.clause_id)}">` +
+        `<span class="pc-id">${esc(id)}</span><div class="pc-text">${stamp}${c.title ? `<span class="pc-title">${esc(c.title)}</span>` : ""}${esc(c.text || "")}</div>${explain}</div>`;
     }).join("");
+    requestAnimationFrame(renderRail);
   }
+
+  // The paper's margin map: where the stamped clauses are, and which one is being spoken. Tap to jump.
+  function renderRail() {
+    const rail = $("paper-rail"), body = $("paper-body");
+    if (!rail || !body.offsetParent) { rail && (rail.hidden = true); return; }
+    const h = body.scrollHeight;
+    const flagged = [...body.querySelectorAll(".pc.flagged")];
+    rail.hidden = !flagged.length || h <= body.clientHeight + 4;
+    if (rail.hidden) return;
+    rail.style.top = `${body.offsetTop}px`;
+    rail.replaceChildren(...flagged.map((el) => {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = `rail-mark ${el.classList.contains("red") ? "red" : "amber"}`;
+      b.dataset.goto = el.dataset.pc;
+      b.style.top = `${Math.min(97, (el.offsetTop / h) * 100).toFixed(2)}%`;
+      b.setAttribute("aria-label", `${L(el.classList.contains("red") ? "Serious" : "Check")}: ${nameOf(clauseById(el.dataset.pc) || { clause_id: el.dataset.pc })}`);
+      return b;
+    }), Object.assign(document.createElement("span"), { className: "rail-now", id: "rail-now", hidden: true }));
+    moveRailNow();
+  }
+  function moveRailNow() {
+    const now = $("rail-now"), lit = document.querySelector(".pc.lit"), body = $("paper-body");
+    if (!now) return;
+    now.hidden = !lit;
+    if (lit) now.style.top = `${Math.min(97, (lit.offsetTop / body.scrollHeight) * 100).toFixed(2)}%`;
+  }
+  $("paper-rail").addEventListener("click", (e) => {
+    const b = e.target.closest("[data-goto]");
+    if (b) paperFocus(b.dataset.goto, "flash");
+  });
+  addEventListener("resize", () => { if (state.doc) renderRail(); });
   function paperFocus(id, how = "lit") {
     if (!id) return;
     const el = document.querySelector(`.pc[data-pc="${CSS.escape(id)}"]`);
@@ -353,6 +388,7 @@
     el.classList.remove("flash");
     void el.offsetWidth;  // restart the flash animation
     el.classList.add(how);
+    if (how === "lit") moveRailNow();
     const body = $("paper-body");
     const visible = paperDocked() || $("paper").classList.contains("open");
     if (visible) {
@@ -363,7 +399,7 @@
   function openPaper(id) {
     $("paper").classList.add("open");
     document.body.classList.add("paper-open");
-    if (id) setTimeout(() => paperFocus(id, "flash"), 250);
+    setTimeout(() => { renderRail(); if (id) paperFocus(id, "flash"); }, 380);
     $("paper-close").focus();
   }
   function closePaper() {
@@ -505,22 +541,67 @@
       html += `<p class="source-note">${n} point${n > 1 ? "s were" : " was"} left out because ${n > 1 ? "they" : "it"} could not be confirmed in the document's text.</p>`;
     }
     p.innerHTML = html;
-    $("player-bar").innerHTML = list.map((_, i) => `<span data-bar="${i}"></span>`).join("");
-    showSegment(0, false);
+    if (($("player").dataset.mode || "brief") === "brief") drawBar(list.length);
+    if (!state.answering) showSegment(0, false);
+  }
+
+  // The player shows whatever SaySure is saying now: the briefing, or the answer to your question.
+  const drawBar = (n) => { $("player-bar").innerHTML = Array.from({ length: n }, (_, i) => `<span data-bar="${i}"></span>`).join(""); };
+  const markBar = (i) => document.querySelectorAll("[data-bar]").forEach((el) => {
+    const k = +el.dataset.bar;
+    el.className = k < i ? "done" : k === i ? "now" : "";
+  });
+  function inkText(text) {     // each new sentence is inked in, like a stamp being pressed
+    const el = $("player-text");
+    if (el.textContent === text) return;
+    el.textContent = text;
+    el.classList.remove("ink"); void el.offsetWidth; el.classList.add("ink");
+  }
+  function playerMode(mode) {
+    const p = $("player");
+    if ((p.dataset.mode || "brief") === mode) return;
+    p.dataset.mode = mode;
+    p.setAttribute("aria-label", L(mode === "answer" ? "Spoken answer" : "Spoken briefing"));
+    $("player-q").hidden = mode !== "answer";
+    if (mode === "brief") { state.answering = null; drawBar(segs().length); }
+    p.classList.remove("swap"); void p.offsetWidth; p.classList.add("swap");   // a short ink-wipe shows the switch
+  }
+  function answerParts(el, r) {
+    const nodes = [...el.querySelectorAll(".ans-seg")];
+    const say = r.say?.length ? r.say : [r.spoken];
+    return say.map((s, i) => {
+      const n = nodes[i];
+      if (!n) return { text: s, cites: "" };
+      const c = n.cloneNode(true);
+      c.querySelectorAll(".cite, .calc").forEach((x) => x.remove());
+      return { text: c.textContent.trim() || s, cites: [...n.querySelectorAll(".calc, .cite")].map((x) => x.outerHTML).join("") };
+    });
+  }
+  function showAnswerPart(i, playing) {
+    const a = state.answering;
+    if (!a) return;
+    const part = a.parts[i];
+    if (!part) return;
+    playerMode("answer");
+    a.index = i;
+    $("player-section").textContent = L(a.r.not_found ? "Not in the document" : "Your answer");
+    $("player-count").textContent = a.parts.length > 1 ? `${i + 1} ${L("of")} ${a.parts.length}` : "";
+    inkText(part.text);
+    $("player-cite").innerHTML = part.cites;
+    markBar(i);
+    setPlayIcon(playing);
   }
 
   function showSegment(i, playing) {
     const list = segs();
     const s = list[i];
     if (!s) return;
+    playerMode("brief");
     $("player-section").textContent = s.heading;
     $("player-count").textContent = `${i + 1} of ${list.length}`;
-    $("player-text").textContent = s.text;
+    inkText(s.text);
     $("player-cite").innerHTML = (s.severity ? `<span class="sev ${s.severity}">${L(SEV_WORD[s.severity])}</span>` : "") + (s.clause ? citeChip(s.clause, s.page) : "");
-    document.querySelectorAll("[data-bar]").forEach((el) => {
-      const k = +el.dataset.bar;
-      el.className = k < i ? "done" : k === i ? "now" : "";
-    });
+    markBar(i);
     document.querySelectorAll(".seg.speaking").forEach((el) => el.classList.remove("speaking"));
     const el = document.querySelector(`[data-seg="${i}"]`);
     if (playing && el) el.classList.add("speaking");
@@ -557,24 +638,36 @@
     renderTranscript();
     startBriefing(0);
   }
-  $("view-all").addEventListener("click", () => { window.Voice?.unlock(); if (state.view !== "all") playEveryClause(); });
-  $("view-short").addEventListener("click", () => { window.Voice?.unlock(); if (state.view !== "short") playShort(); });
+  $("view-all").addEventListener("click", () => {
+    window.Voice?.unlock();
+    if (state.view !== "all") playEveryClause();
+    else if (state.answering) startBriefing(state.brief.done ? 0 : state.brief.index);
+  });
+  $("view-short").addEventListener("click", () => {
+    window.Voice?.unlock();
+    if (state.view !== "short") playShort();
+    else if (state.answering) startBriefing(state.brief.done ? 0 : state.brief.index);   // back from an answer
+  });
 
   function setPlayIcon(playing) {
     $("player").classList.toggle("is-playing", playing);
-    $("p-play").setAttribute("aria-label", playing ? "Pause briefing" : state.brief.done ? "Play briefing again" : "Play briefing");
+    document.body.classList.toggle("is-speaking", playing);   // the lit clause on the paper pulses while spoken
+    $("p-play").setAttribute("aria-label", state.answering ? (playing ? "Pause answer" : "Play answer again")
+      : playing ? "Pause briefing" : state.brief.done ? "Play briefing again" : "Play briefing");
   }
 
   function startBriefing(from = 0) {
     const list = segs();
     if (!list.length || !window.Voice) return;
+    state.answering = null;
+    playerMode("brief");
     state.brief = { index: from, active: true, done: false };
     window.Voice.speakQueue(list.map((s) => ({ say: s.say })), {
       start: from, slow: state.slow,
       hooks: {
         onSegment: (i) => { state.brief.index = i; showSegment(i, true); },
-        onPause: (i) => { showSegment(i, false); },
-        onStop: () => { state.brief.active = false; showSegment(state.brief.index, false); },
+        onPause: (i) => { if (!state.answering) showSegment(i, false); },
+        onStop: () => { state.brief.active = false; if (!state.answering) showSegment(state.brief.index, false); },
         onDone: () => {
           state.brief = { index: 0, active: false, done: true };
           showSegment(list.length - 1, false);
@@ -586,20 +679,23 @@
 
   $("p-play").addEventListener("click", () => {
     window.Voice?.unlock();
-    if (state.brief.active && window.Voice.isActive()) {
+    const a = state.answering;
+    if ((state.brief.active || a) && window.Voice.isActive()) {
       if (window.Voice.isPlaying()) window.Voice.pause(); else window.Voice.resume();
+    } else if (a) {
+      speakAnswer(a.el, a.r, a.done ? 0 : a.index);
     } else {
       startBriefing(state.brief.done ? 0 : state.brief.index);
     }
   });
-  $("p-prev").addEventListener("click", () => {
-    if (state.brief.active && window.Voice.isActive()) window.Voice.jump(-1);
-    else startBriefing(Math.max(0, state.brief.index - 1));
-  });
-  $("p-next").addEventListener("click", () => {
-    if (state.brief.active && window.Voice.isActive()) window.Voice.jump(1);
-    else startBriefing(Math.min(segs().length - 1, state.brief.index + 1));
-  });
+  const stepPlayer = (d) => {
+    const a = state.answering;
+    if ((state.brief.active || a) && window.Voice.isActive()) window.Voice.jump(d);
+    else if (a) speakAnswer(a.el, a.r, Math.max(0, Math.min(a.parts.length - 1, a.index + d)));
+    else startBriefing(Math.max(0, Math.min(segs().length - 1, state.brief.index + d)));
+  };
+  $("p-prev").addEventListener("click", () => stepPlayer(-1));
+  $("p-next").addEventListener("click", () => stepPlayer(1));
   $("p-speed").addEventListener("click", () => {
     state.slow = !state.slow;
     $("p-speed").setAttribute("aria-pressed", String(state.slow));
@@ -624,7 +720,7 @@
       showQuiz(true);
       showQuestion(r.intro);
       $("quiz").scrollIntoView({ block: "nearest" });
-    } catch (e) { speak(e.message); }
+    } catch (e) { setStatus($("mic-status"), e.message, true); }
   }
 
   function showQuestion(intro) {
@@ -662,7 +758,7 @@
         slow: state.slow,
         hooks: { onDone: () => { if (!last && quiz.active && quiz.answered) { quiz.i++; showQuestion(); } } },
       });
-    } catch (e) { speak(e.message); }
+    } catch (e) { setStatus($("quiz-feedback"), e.message, true); }
   }
 
   $("quiz-options").addEventListener("click", (e) => {
@@ -715,7 +811,7 @@
       const msg = `Downloaded ${added} reminder${added === "1" ? "" : "s"}. Open the file to add ${added === "1" ? "it" : "them"} to your calendar, with an alert the day before.`;
       $("cal-status").textContent = msg;
       speak(msg);
-    } catch (e) { $("cal-status").textContent = e.message; speak(e.message); }
+    } catch (e) { $("cal-status").textContent = e.message; }
   }
 
   function renderClauses() {
@@ -849,19 +945,36 @@
     if (first && paperDocked()) paperFocus(first.dataset.clause, "flash");
   }
 
-  function speakAnswer(el, r) {
+  function speakAnswer(el, r, start = 0) {
     const items = (r.say?.length ? r.say : [r.spoken]).map((say) => ({ say }));
+    const question = el.previousElementSibling?.classList.contains("q") ? el.previousElementSibling.textContent : "";
+    state.answering = { el, r, parts: answerParts(el, r), index: start, done: false };
+    if (state.brief.active) state.brief.active = false;
+    playerMode("answer");
+    $("player-q").textContent = question ? `“${question}”` : "";
+    drawBar(state.answering.parts.length);
+    showAnswerPart(start, false);
+    const quiet = () => { el.classList.remove("is-speaking"); el.querySelectorAll(".speaking").forEach((p) => p.classList.remove("speaking")); };
+    const mine = () => state.answering && state.answering.el === el;
     window.Voice?.speakQueue(items, {
-      slow: state.slow,
+      slow: state.slow, start,
       hooks: {
         onSegment: (i) => {
           el.querySelectorAll(".ans-seg").forEach((p) => p.classList.toggle("speaking", +p.dataset.ans === i));
           el.classList.add("is-speaking");
+          if (mine()) showAnswerPart(i, true);
           const c = el.querySelector(`.ans-seg[data-ans="${i}"] .cite`);
           if (c) paperFocus(c.dataset.clause, "flash");
         },
-        onDone: () => { el.classList.remove("is-speaking"); el.querySelectorAll(".speaking").forEach((p) => p.classList.remove("speaking")); },
-        onStop: () => { el.classList.remove("is-speaking"); el.querySelectorAll(".speaking").forEach((p) => p.classList.remove("speaking")); },
+        onPause: (i) => { if (mine()) showAnswerPart(i, false); },
+        onDone: () => {
+          quiet();
+          if (!mine()) return;
+          state.answering.done = true;
+          setPlayIcon(false);
+          document.querySelectorAll("[data-bar]").forEach((b) => (b.className = "done"));
+        },
+        onStop: () => { quiet(); if (mine()) setPlayIcon(false); },
       },
     });
   }
@@ -907,7 +1020,7 @@
       el.classList.add("error");
       el.innerHTML = `<p>${esc(e.message)}</p><button class="primary small retry">Try again</button>`;
       el.querySelector(".retry").addEventListener("click", () => { el.previousElementSibling.remove(); el.remove(); ask(text); });
-      speak(e.message);
+      el.scrollIntoView({ block: "nearest" });   // shown, not spoken: problems are never read aloud
     }
   }
 
@@ -931,7 +1044,7 @@
     if (state.sid) { try { await api(`/api/sessions/${state.sid}`, { method: "DELETE" }); } catch { /* already gone */ } }
     showQuiz(false);
     Object.assign(state, { sid: null, doc: null, analysis: null, briefing: null, timeline: null, mode: null, notice: null,
-                           current: null, aiDown: false, brief: { index: 0, active: false, done: false } });
+                           current: null, aiDown: false, answering: null, brief: { index: 0, active: false, done: false } });
     $("log").innerHTML = "";
     setStatus($("upload-status"), "Session ended. Your document has been deleted from this session.");
     $("tab-changes").hidden = true;
@@ -1062,13 +1175,13 @@
   const DEMO = [
     { doc: "Rental agreement", clause: "Clause 6.3",
       legal: "If the Tenant leaves during the lock-in period, the Tenant <mark>forfeits two months' rent</mark> from the deposit.",
-      plain: "Leave before 6 months and you lose Rs. 25,000 of your deposit." },
+      plain: "Leave before 6 months and you lose Rs. 25,000 of your deposit.", sev: "red" },
     { doc: "Internship offer", clause: "Clause 3",
       legal: "If you accept a full-time offer, you agree to serve the Company for 24 months. If you leave before that, you shall <mark>pay Rs. 1,50,000</mark> as liquidated damages.",
-      plain: "Take the job and quit within two years, and you owe Rs. 1,50,000." },
+      plain: "Take the job and quit within two years, and you owe Rs. 1,50,000.", sev: "red" },
     { doc: "Shop loan", clause: "Clause 4",
       legal: "Prepayment within the first 12 months <mark>attracts a charge of 4%</mark> of the outstanding amount.",
-      plain: "Pay the loan off in the first year and you are charged 4% extra." },
+      plain: "Pay the loan off in the first year and you are charged 4% extra.", sev: "amber" },
   ];
   let demoAt = 0, demoTimer = null;
   function showDemo(i) {
@@ -1079,6 +1192,10 @@
       $("demo-clause").textContent = d.clause;
       $("demo-legal").innerHTML = d.legal;
       $("demo-plain").textContent = L(d.plain);
+      const st = $("demo-stamp");   // pressed again for every example (CSS animation restarts with the class)
+      st.className = "demo-stamp"; void st.offsetWidth;
+      st.className = `demo-stamp ${d.sev} press`;
+      st.textContent = L(d.sev === "red" ? "Serious" : "Check");
       fig.querySelector(".demo-label").textContent = L("SaySure says");
       fig.querySelectorAll("[data-demo]").forEach((b) => b.setAttribute("aria-pressed", String(+b.dataset.demo === i)));
       fig.classList.remove("swap");

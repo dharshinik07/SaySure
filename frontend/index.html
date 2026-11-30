@@ -87,6 +87,7 @@
         <figure class="demo" id="demo" aria-label="Example of what SaySure does" data-no-i18n>
           <div class="demo-sheet">
             <div class="demo-head"><span class="demo-doc" id="demo-doc">Rental agreement</span><span class="demo-clause" id="demo-clause">Clause 6.3</span></div>
+            <span class="demo-stamp red press" id="demo-stamp" aria-hidden="true">Serious</span>
             <p class="demo-legal" id="demo-legal">If the Tenant leaves during the lock-in period, the Tenant <mark>forfeits two months' rent</mark> from the deposit.</p>
           </div>
           <div class="demo-voice" aria-hidden="true">
@@ -137,6 +138,7 @@
           <button type="button" id="open-ai" class="alt-btn" hidden>Connect a free AI</button>
         </div>
         <p class="fine">Your document is kept only for this session and deleted when you end it. Phone, PAN and Aadhaar numbers are hidden before any text is sent to the AI.</p>
+        <p class="fine">When the browser does the listening (no AI key, or as a backup), Chrome sends your voice to Google and Edge to Microsoft to turn it into text.</p>
         <p class="disclaimer">SaySure explains what your documents and agreements say. It is not legal advice.</p>
       </footer>
     </section>
@@ -176,6 +178,7 @@
           </button>
         </div>
         <div id="paper-body" class="paper-body" tabindex="0" aria-label="Original text"></div>
+        <div id="paper-rail" class="paper-rail" hidden aria-label="Stamped clauses"></div>
       </section>
 
       <div class="doc-col">
@@ -212,7 +215,8 @@
             <button type="button" id="view-all" class="view-btn" aria-pressed="false">Every clause</button>
           </div>
         </div>
-        <p id="player-text" class="player-text"></p>
+        <p id="player-q" class="player-q" hidden></p>
+        <p id="player-text" class="player-text" aria-live="polite"></p>
         <div id="player-cite" class="player-cite"></div>
         <div id="player-bar" class="player-bar" aria-hidden="true"></div>
         <div class="player-controls">

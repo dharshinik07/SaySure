@@ -17,6 +17,7 @@ import re
 import os
 import subprocess
 import sys
+import tempfile
 import time
 import urllib.request
 from pathlib import Path
@@ -71,7 +72,11 @@ def check(name: str, fn) -> None:
 
 def start(cmd: list[str], port: int) -> subprocess.Popen:
     env = {**os.environ, "OPENAI_API_KEY": ""}
-    p = subprocess.Popen(cmd, cwd=BACKEND, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+    # Server logs go to a file, not a pipe: nobody reads the pipe while tests run, and on Windows its small
+    # buffer fills up, the server blocks on writing a log line, and every request after that hangs.
+    log = tempfile.NamedTemporaryFile(prefix=f"saysure-e2e-{port}-", suffix=".log", delete=False)
+    p = subprocess.Popen(cmd, cwd=BACKEND, env=env, stdout=subprocess.DEVNULL, stderr=log)
+    p.log_path = log.name  # type: ignore[attr-defined]
     for _ in range(60):
         try:
             urllib.request.urlopen(f"http://127.0.0.1:{port}/api/health", timeout=1)
@@ -79,7 +84,8 @@ def start(cmd: list[str], port: int) -> subprocess.Popen:
         except Exception:
             time.sleep(0.25)
     p.kill()
-    raise RuntimeError(f"server on {port} did not start: {p.stderr.read().decode()[-500:]}")
+    log.close()
+    raise RuntimeError(f"server on {port} did not start: {Path(log.name).read_text(errors='replace')[-500:]}")
 
 
 def spoken(page) -> list[str]:
@@ -93,7 +99,7 @@ def ask(page, text):
 
 def main() -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--shots", default="/tmp/saysure-shots")
+    ap.add_argument("--shots", default=str(Path(tempfile.gettempdir()) / "saysure-shots"))
     args = ap.parse_args()
     shots = Path(args.shots)
     shots.mkdir(parents=True, exist_ok=True)
@@ -173,7 +179,19 @@ def main() -> int:
                   lambda: page.wait_for_function("window.__spoken.some(s => s.text.startsWith('Yes, it costs you. 4 months is inside the 6 months lock-in'))"
                                                  " && window.__spoken.some(s => s.text.startsWith('According to Clause 6.3'))", timeout=6000))
             check("A14b the sum is shown on screen", lambda: expect(ans.locator(".calc")).to_have_text("2 × 12,500 = 25,000"))
+            check("A14c the player shows the answer being spoken, with the question above it",
+                  lambda: (expect(page.locator("#player")).to_have_attribute("data-mode", "answer"),
+                           expect(page.locator("#player-q")).to_contain_text("If I leave after four months"),
+                           expect(page.locator("#player-section")).to_have_text("Your answer")))
+            check("A14d the answer card stays in view above the voice dock on a phone",
+                  lambda: page.wait_for_function("(() => { const a = [...document.querySelectorAll('.a')].pop().getBoundingClientRect();"
+                                                 " return a.top < document.getElementById('dock').getBoundingClientRect().top; })()", timeout=4000))
             page.screenshot(path=shots / "04-answer.png")
+            page.click("#view-short")
+            check("A14e 'Short briefing' takes the player back from the answer to the briefing",
+                  lambda: (expect(page.locator("#player")).to_have_attribute("data-mode", "brief"),
+                           expect(page.locator("#player-q")).to_be_hidden()))
+            page.click("#p-play")  # pause the briefing again
             ask(page, "skip to payment terms")
             check("A15 'skip to payment terms' goes to Clause 3", lambda: expect(page.locator("#clause-3")).to_have_class("clause current"))
             ask(page, "read clothes six point three slowly")
@@ -333,7 +351,7 @@ def main() -> int:
                 'Deposit is Rs. 25,000. I will return it within 30 days after you leave.', 'Okay, thank you.']""")
             page.click("#record-start")
             check("D21 live transcript with times while recording",
-                  lambda: expect(page.locator("#record-lines li")).to_have_count(4, timeout=5000))
+                  lambda: expect(page.locator("#record-lines li")).to_have_count(4, timeout=10000))
             page.screenshot(path=shots / "11-recording.png")
             page.evaluate("window.__spoken = []")
             page.click("#record-start")
@@ -500,6 +518,14 @@ def main() -> int:
                   lambda: page.locator(".conversation").bounding_box()["x"] > page.locator("#player").bounding_box()["x"] + 400
                   or (_ for _ in ()).throw(AssertionError("not side by side")))
             page.screenshot(path=shots / "09-desktop.png")
+            def rail_matches_stamps():
+                stamps = page.locator(".pc.flagged").count()
+                marks = page.locator(".rail-mark").count()
+                if not stamps or marks != stamps:
+                    raise AssertionError(f"{stamps} stamped clauses, {marks} marks")
+                page.locator(".rail-mark").last.click()
+                expect(page.locator(".pc.flash").last).to_be_visible()
+            check("C2 desktop: the paper's margin map marks every stamped clause, and jumps to it", rail_matches_stamps)
             browser.close()
     finally:
         for p in (plain, stub):

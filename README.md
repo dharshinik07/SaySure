@@ -205,8 +205,10 @@ uvicorn app.main:app --port 8000
 
 Open **http://localhost:8000** in Chrome or Edge and tap a sample. That's basic mode.
 
-**Turn on AI mode (optional):** `cp .env.example .env` in the project root, set `OPENAI_API_KEY=...`,
-and restart. Model names are configurable in `.env`.
+**Turn on AI mode (optional, free):** easiest is the **Connect a free AI** button on the upload screen (local machine
+only). Or copy `.env.example` to `.env` in the project root, set `GEMINI_API_KEY=...` (free:
+https://aistudio.google.com/apikey) and/or `GROQ_API_KEY=...` (free: https://console.groq.com/keys), and restart.
+`OPENAI_API_KEY` works too (paid). Model names are configurable in `.env`; `.env` is git-ignored.
 
 **Use it on a phone:** browsers only allow the microphone on `localhost` or HTTPS. Run
 `cloudflared tunnel --url http://localhost:8000` (or `ngrok http 8000`) and open the HTTPS link.
@@ -229,10 +231,10 @@ Settings: `LOG_LEVEL`, `TRUST_PROXY` (use `X-Forwarded-For` for rate limits; def
 ## Deploy (live link)
 
 - **Render:** push to GitHub → Render → *New → Blueprint* → pick the repo (`render.yaml` is included).
-  It builds the `Dockerfile` and starts in basic mode. Add `OPENAI_API_KEY` in Render's environment
-  settings for AI mode. The free tier sleeps when idle, so the first visit takes about a minute.
+  It builds the `Dockerfile` and starts in basic mode. Add `GEMINI_API_KEY` and/or `GROQ_API_KEY` (free) or
+  `OPENAI_API_KEY` in Render's environment settings for AI mode, never in the repo. The free tier sleeps when idle, so the first visit takes about a minute.
 - **Any Docker host:** `docker build -t saysure . && docker run -p 8000:8000 saysure`
-  (add `-e OPENAI_API_KEY=...` for AI mode).
+  (add `-e GEMINI_API_KEY=...` or `-e GROQ_API_KEY=...` for AI mode).
 
 ## Tests
 
@@ -251,15 +253,17 @@ fallback are tested against a local fake OpenAI-compatible server (`tests/test_p
 ## How it works
 
 ```
-PDF/photo -> text per page (pdfplumber; OCR for scans: Tesseract, or OpenAI vision as a fallback)
+PDF/photo -> text per page (pdfplumber; OCR for scans: Tesseract, or a vision AI as a fallback)
           -> clauses with numbers, pages and cross-references ("subject to Clause 6")
           -> document type + rule-based red flags
-          -> [AI mode] OpenAI extraction (strict JSON schema) -> grounding checks
+          -> [AI mode] extraction (strict JSON schema) via Gemini / Groq / OpenAI / OpenRouter / Ollama,
+             with failover -> grounding checks
 question  -> mishearing fixes -> navigation command? -> BM25 retrieval over clauses (+ referenced clauses)
           -> basic: best cited sentences | AI: cited claims -> verification pass -> spoken + on screen
 ```
 
-- **Backend:** Python, Starlette + Uvicorn (`backend/app`). OpenAI is called over plain HTTPS, with no SDK.
+- **Backend:** Python, Starlette + Uvicorn (`backend/app`). Every AI service is called over plain HTTPS
+  (OpenAI-compatible APIs; Gemini's native API for listening to audio), with no SDK.
 - **Frontend:** a dependency-free mobile-first PWA served by the backend (`frontend/`).
 - **Privacy:** Aadhaar, PAN, phone, email, IFSC and account numbers are masked before any AI call.
   Documents live in memory only and are deleted on **End session** or after 2 idle hours.
@@ -274,7 +278,7 @@ question  -> mishearing fixes -> navigation command? -> BM25 retrieval over clau
   "clothes 6" → "clause 6", "clause six point three" → "clause 6.3", "lock in" → "lock-in",
   "lean" → "lien" and "e m i" → "EMI".
 - **Numbers:** Indian formatting (1,50,000; "1.5 lakh"), always read back before answering.
-- **Errors:** every error is spoken and shown, with a one-tap **Try again**.
+- **Errors:** shown on screen, never read aloud (only a blocked microphone is said), with a one-tap **Try again**.
 - **Ambiguous questions (AI mode):** SaySure asks which one with tappable choices instead of guessing
   ("Do you mean the security deposit or what is deducted from it?"). In basic mode both matching clauses are shown.
 
@@ -295,7 +299,7 @@ question  -> mishearing fixes -> navigation command? -> BM25 retrieval over clau
 | POST | `/api/sessions/{id}/save`, `/api/saved/{id}/open`, `/delete` | Optional encrypted save (7 days) |
 | POST | `/api/transcribe` | Whisper or Gemini (`audio`, `language`; AI mode). Returns text, read-back and `engine`; 503 with `fallback: browser` when no speech-to-text service is free |
 | POST | `/api/readback` | `{"text","language"}`. Returns normalized text and read-back (any mode) |
-| POST | `/api/tts` | `{"text","slow"}`. Returns speech (AI mode) |
+| POST | `/api/tts` | `{"text","slow"}`. Returns speech from OpenAI (`tts-1`, which detects the language itself; `language` is ignored). 503 with `fallback: browser` otherwise, and the browser speaks in en-IN / ta-IN / hi-IN |
 | GET | `/api/sessions/{id}/log` | Answers with their source clauses |
 | DELETE | `/api/sessions/{id}` | End session and delete the document |
 
