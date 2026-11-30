@@ -247,7 +247,7 @@ Settings: `LOG_LEVEL`, `TRUST_PROXY` (use `X-Forwarded-For` for rate limits; def
 ```bash
 cd backend
 pip install -r requirements-dev.txt && playwright install chromium
-pytest                              # 338 unit + API tests (3 OCR tests skip without Tesseract)
+pytest                              # 343 unit + API tests (3 OCR tests skip without Tesseract)
 python -m tests.e2e.run_e2e         # 103 browser checks through the running app (both modes)
 python scripts/deck_shots.py --url http://127.0.0.1:8000   # retake deck screenshots + reprint the deck PDF
 python scripts/eval_extraction.py   # risk-flag / extraction evaluation vs. gold labels
@@ -320,9 +320,12 @@ question  -> mishearing fixes -> navigation command? -> BM25 retrieval over clau
   a few minutes and its sibling answers; model citations like "Clause 6.2" are mapped to clause 6.2. Analysing a
   sample takes about 12–20 s on the free tier; an answer about 3–9 s. Photos and scans with no Tesseract installed: a
   skewed, blurred phone photo of the loan page and the 3-page scanned rental PDF were read by Gemini vision (7–9 s;
-  the scan gave the same 24 clauses as the digital PDF) and answered correctly. **Not checked live:** OpenAI and Groq
-  (the keys tried were out of quota or invalid, and failover skipped them correctly), OpenAI's voice, Tamil and Hindi
-  speech from a native speaker, Tesseract OCR on Windows, and the Docker image / Render deploy.
+  the scan gave the same 24 clauses as the digital PDF) and answered correctly. **Groq** (after a fix: its Cloudflare blocked
+  Python's default User-Agent with "403 error code: 1010", which looked like a bad key): chat ~1 s, Whisper transcribed a
+  spoken English question exactly in 2.5 s. **Tesseract on Windows**: all OCR tests pass; one-pass reading made a 3-page
+  scan 3x faster. **Live deploy:** https://saysure.onrender.com (Docker on Render's free tier, Gemini, Tesseract with
+  English/Tamil/Hindi): briefing in ~13 s, answers in 1–4 s, scans read correctly. **Not checked live:** OpenAI chat and
+  voice (the key is valid but the account has no credit), Tamil and Hindi speech from a native speaker.
 - **Basic mode understands common question types** (for agreements: money, periods, dates, leaving early, can/must,
   what-if, risks; for any document: summary, main point, a section's topic, next steps; for both: explain a
   clause or section, word meanings). It explains by selecting and simplifying the document's own sentences; it
@@ -388,4 +391,5 @@ Every requirement in *SaySure – Existing Technologies, Gaps and Build Blueprin
 - [ ] YouTube demo, up to 3 minutes (shot list matched to the current UI: `docs/demo-script.md`)
 - [x] Pitch deck PDF: `docs/SaySure-pitch-deck.pdf` (source: `docs/deck/deck.html`; screenshots retaken 30 Nov
       from the current UI with `backend/scripts/deck_shots.py`)
-- [ ] Live link (optional): Render blueprint included (`render.yaml`); not deployed yet
+- [x] Live link: https://saysure.onrender.com (Render free tier: the first visit after idle takes ~1 minute to wake;
+      `GET /api/health` shows the deployed commit)

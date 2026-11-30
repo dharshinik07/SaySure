@@ -744,3 +744,12 @@ example restored before any commit.
 - Pushed to https://github.com/dharshinik07/SaySure (public), branch `main` (renamed from `master`).
 - Vision OCR verified live with Gemini (photo and scanned PDF); health now names the vision service that is free.
 - Still open: valid OpenAI/Groq keys, Tesseract on Windows, native Tamil/Hindi speech, Render deploy, demo video.
+
+### 10.3 Live deploy, Groq, Tesseract (30 Nov 2026, 17:00–18:15 IST)
+- Live: https://saysure.onrender.com (user deployed the Blueprint). Verified there: health, CSP/HSTS headers, Gemini
+  briefing and answers, Tesseract scans (eng/tam/hin). Render did NOT auto-deploy later pushes: deploy by hand
+  (Manual Deploy -> Deploy latest commit) and check `version` in `/api/health`.
+- Groq "rejected key" was Cloudflare 1010 against Python's User-Agent: fixed (`USER_AGENT` in openai_provider.py).
+- Tesseract installed at C:\Program Files\Tesseract-OCR (eng only); OCR reads in one pass, OSD only when needed.
+- The local project folder was wiped while the user freed disk space (17:23); restored by cloning from GitHub.
+  The local `.env` was lost with it: the user must recreate it (never commit it).
