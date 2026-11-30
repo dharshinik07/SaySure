@@ -26,7 +26,7 @@ def ask(page, text):
 def open_sample(page, url, name):
     page.goto(url)
     page.get_by_role("button", name=name).click()
-    expect(page.locator("#player")).to_be_visible(timeout=20000)
+    expect(page.locator("#player")).to_be_visible(timeout=120000)
 
 
 def main() -> None:
@@ -56,20 +56,23 @@ def main() -> None:
         expect(page.locator("#confirm")).to_be_visible()
         page.screenshot(path=DECK / "m-readback.png")
         page.evaluate("window.Voice.handleHeard('haan', null)")
-        expect(page.locator(".a .calc").last).to_be_visible(timeout=8000)
+        expect(page.locator(".a .calc").last).to_be_visible(timeout=60000)
         page.wait_for_timeout(600)
         page.evaluate("window.scrollTo(0, document.getElementById('player').getBoundingClientRect().top + scrollY - 150)")
         page.wait_for_timeout(400)
         page.screenshot(path=DECK / "m-answer.png")
 
         page.select_option("#language", "hi")
-        page.wait_for_timeout(2500)
+        # the briefing is re-made in Hindi (an AI request): wait until the player shows it
+        page.wait_for_function("document.getElementById('player').dataset.mode === 'brief' && "
+                               "/[ऀ-ॿ]/.test(document.getElementById('player-text').textContent)", timeout=90000)
+        page.wait_for_timeout(500)
         page.evaluate("window.scrollTo(0, 0)")
         page.click("#p-play")
         page.wait_for_timeout(800)
         page.screenshot(path=DECK / "m-hindi.png")
         page.select_option("#language", "en")
-        page.wait_for_timeout(1500)
+        page.wait_for_function("!/[ऀ-ॿ]/.test(document.getElementById('player-text').textContent)", timeout=90000)
         page.get_by_role("button", name="End session").click()
 
         page.click("#open-record")
@@ -80,7 +83,7 @@ def main() -> None:
         expect(page.locator("#record-lines li")).to_have_count(4, timeout=10000)
         page.screenshot(path=DECK / "m-record.png")
         page.click("#record-start")
-        expect(page.locator("#player")).to_be_visible(timeout=20000)
+        expect(page.locator("#player")).to_be_visible(timeout=120000)
         page.wait_for_timeout(1200)
         page.click("#p-play")
         page.wait_for_timeout(800)   # let the sentence finish inking in
@@ -92,7 +95,7 @@ def main() -> None:
         open_sample(d, url, "Shop loan")
         d.wait_for_timeout(1000)
         ask(d, "Can I prepay the loan after 6 months?")
-        expect(d.locator(".a .cite").last).to_be_visible(timeout=8000)
+        expect(d.locator(".a .cite").last).to_be_visible(timeout=60000)
         d.wait_for_timeout(1200)
         d.screenshot(path=DECK / "d-loan.png")
 
