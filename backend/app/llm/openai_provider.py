@@ -27,6 +27,7 @@ from app.config import settings
 
 import logging
 log = logging.getLogger("saysure")
+USER_AGENT = "SaySure/1.0 (+https://github.com/dharshinik07/SaySure)"
 from app.llm.base import ProviderError
 
 
@@ -121,7 +122,9 @@ class OpenAICompatible:
     # -- HTTP ----------------------------------------------------------------
     def _post(self, path: str, body: bytes, content_type: str, base: Optional[str] = None,
               headers: Optional[dict] = None) -> bytes:
-        hdrs = {"Content-Type": content_type}
+        # A real User-Agent: Groq sits behind Cloudflare, which answers Python's default one with "403 error code:
+        # 1010" (seen live, 30 Nov 2026) - which looked exactly like a rejected key.
+        hdrs = {"Content-Type": content_type, "User-Agent": USER_AGENT, "Accept": "application/json"}
         if headers is not None:
             hdrs.update(headers)          # caller-supplied auth (e.g. Gemini's x-goog-api-key)
         elif self._key:
@@ -142,6 +145,8 @@ class OpenAICompatible:
             except Exception:
                 pass
             low = (detail + " " + raw_text).lower()
+            if e.code == 403 and re.search(r"error code:\s*10\d\d", raw_text):
+                raise _error(self.name, "network", f"{self.label}'s firewall blocked the request ({raw_text.strip()[:40]}).") from e
             if e.code in (401, 403):
                 raise _error(self.name, "auth", f"{self.label} rejected the API key.") from e
             if e.code == 429 or "quota" in low or "rate limit" in low:

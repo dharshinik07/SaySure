@@ -243,3 +243,26 @@ def test_ocr_status_names_the_vision_service_that_is_free():
         assert ocr._vision_service() == "Gemini"
     finally:
         set_provider(None)
+
+
+def test_requests_carry_a_real_user_agent_and_a_firewall_block_is_not_a_bad_key(server):
+    """Live, 30 Nov 2026: Groq's Cloudflare answered Python's default User-Agent with '403 error code: 1010',
+    which SaySure reported as 'Groq rejected the API key' and rested Groq for a day."""
+    Fake.script = {"ua": [(200, chat('{"answer": "ok"}'))]}
+    import urllib.request as _u
+    captured = {}
+    real = _u.urlopen
+
+    def spy(req, timeout=None):
+        captured.update(dict(req.header_items()))
+        return real(req, timeout=timeout)
+    _u.urlopen = spy
+    try:
+        svc(server, "ua").complete_json("s", "q", SCHEMA, "x")
+    finally:
+        _u.urlopen = real
+    assert captured.get("User-agent", "").startswith("SaySure/")
+    Fake.script = {"cf": [(403, "error code: 1010")]}
+    with pytest.raises(ProviderError) as ei:
+        svc(server, "cf").complete_json("s", "q", SCHEMA, "x")
+    assert ei.value.kind == "network" and "rejected the API key" not in str(ei.value)

@@ -6,6 +6,8 @@ from pathlib import Path
 import pdfplumber
 import pypdfium2 as pdfium
 import pytest
+
+from tests.ocr_marks import requires_tesseract
 from starlette.testclient import TestClient
 
 from app.ingest import ocr
@@ -122,3 +124,25 @@ def test_explicit_ocr_languages_win_but_old_default_does_not(monkeypatch):
     assert ocr._languages_for("Devanagari") == "eng+tam"
     monkeypatch.setenv("OCR_LANGUAGES", "eng")   # copied from the old .env.example
     assert ocr._languages_for("Devanagari") == "hin+eng"
+
+
+def test_readable_text_skips_orientation_detection_and_garbage_does_not():
+    from app.ingest.ocr import looks_readable
+    assert looks_readable("The Tenant shall pay a monthly rent of Rs. 12,500 on or before the 5th of every month.")
+    # what an English pass makes of a sideways photo or a Tamil page
+    assert not looks_readable("Sa ~ |; ‘ee) Ai rf ‘| Bi’ = ae ss ng ‘a. Ps i, —_ a8 i")
+    assert not looks_readable("")
+
+
+@requires_tesseract
+def test_upright_scan_is_read_in_one_pass(monkeypatch):
+    """OCR speed on Render's free CPU: an upright English scan must not pay for orientation detection."""
+    from pathlib import Path
+    import pdfplumber
+    from app.ingest import ocr
+    calls = []
+    monkeypatch.setattr(ocr, "_osd", lambda img: calls.append(1) or (0, ""))
+    with pdfplumber.open(Path(__file__).parent / "fixtures" / "rental_agreement_scanned.pdf") as pdf:
+        img = pdf.pages[0].to_image(resolution=300).original
+    text = ocr._tesseract(img)
+    assert "RENTAL AGREEMENT" in text and not calls

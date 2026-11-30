@@ -157,8 +157,29 @@ def _languages_for(script: str) -> str:
     return "+".join(langs) or "eng"
 
 
+OCR_MAX_SIDE = 2000   # px; printed text reads as well as at 300 dpi, and 3x faster (Render's free CPU: 124 s -> ~35 s)
+_WORD = re.compile(r"^[A-Za-z][a-z]{1,}[.,;:)]?$|^[A-Z]{2,}[.,;:)]?$|^[\d.,/%:()-]+$|^Rs\.?$")
+
+
+def looks_readable(text: str) -> bool:
+    """An upright Latin-script page reads as words. A sideways photo, or a Tamil or Hindi page read as
+    English, comes out as fragments: then orientation and script detection are worth their cost."""
+    tokens = text.split()
+    if len(tokens) < 8:
+        return False
+    return sum(1 for t in tokens if _WORD.match(t)) / len(tokens) >= 0.6
+
+
 def _tesseract(img: Image.Image) -> str:
     img = _prepare(img)
+    if max(img.size) > OCR_MAX_SIDE:
+        img = img.copy()
+        img.thumbnail((OCR_MAX_SIDE, OCR_MAX_SIDE))
+    chosen = (os.getenv("OCR_LANGUAGES") or "").strip()
+    if not chosen or chosen == "eng":
+        first = pytesseract.image_to_string(img, lang=_languages_for(""))
+        if looks_readable(first):
+            return first   # the common case: one pass, no orientation/script detection
     rotate, script = _osd(img)
     if rotate:  # phone photos taken sideways
         img = img.rotate(-rotate, expand=True)
