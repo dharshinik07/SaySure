@@ -33,6 +33,30 @@ def _error(provider: str, kind: str, msg: str) -> ProviderError:
     return e
 
 
+def _retry_after(e, body: str) -> Optional[float]:
+    """Seconds the service asks us to wait: a Retry-After header, or Gemini's RetryInfo "retryDelay": "17s"."""
+    try:
+        h = e.headers.get("Retry-After") if getattr(e, "headers", None) else None
+        if h and str(h).strip().replace(".", "", 1).isdigit():
+            return float(h)
+    except Exception:
+        pass
+    m = re.search(r'"retryDelay"\s*:\s*"(\d+(?:\.\d+)?)s"', body or "")
+    return float(m.group(1)) if m else None
+
+
+def _is_rate_limit(low: str, wait: Optional[float]) -> bool:
+    """A per-minute limit (wait a few seconds) rather than a used-up daily quota or billing problem."""
+    flat = re.sub(r"[\s_-]", "", low)
+    if "perday" in flat or "daily" in low or "insufficient_quota" in low or "billing" in low and "perminute" not in flat:
+        return False
+    if "perminute" in flat or "rpm" in low or "tpm" in low or "too many requests" in low or "rate limit reached" in low:
+        return True
+    if wait is not None and wait <= 120:
+        return True
+    return "quota" not in low   # a bare 429 is usually the per-minute limit
+
+
 def _loads_lenient(text: str) -> dict:
     """Parse JSON that may be wrapped in ``` fences or have text around it."""
     t = text.strip()
@@ -104,18 +128,26 @@ class OpenAICompatible:
             with urllib.request.urlopen(req, timeout=settings.request_timeout_s) as resp:
                 return resp.read()
         except urllib.error.HTTPError as e:
-            detail = ""
+            detail, raw_text = "", ""
             try:
-                raw = json.loads(e.read().decode())
+                raw_text = e.read().decode("utf-8", "replace")
+                raw = json.loads(raw_text)
                 err = raw[0].get("error", {}) if isinstance(raw, list) else raw.get("error", {})
                 detail = err.get("message", "") if isinstance(err, dict) else str(err)
             except Exception:
                 pass
-            low = detail.lower()
+            low = (detail + " " + raw_text).lower()
             if e.code in (401, 403):
                 raise _error(self.name, "auth", f"{self.label} rejected the API key.") from e
             if e.code == 429 or "quota" in low or "rate limit" in low:
-                raise _error(self.name, "quota", f"{self.label} rate limit or quota reached.") from e
+                wait = _retry_after(e, raw_text)
+                if _is_rate_limit(low, wait):
+                    err = _error(self.name, "rate", f"{self.label} is busy (requests per minute limit); retry in "
+                                                    f"{int(wait) if wait else 'a few'} s.")
+                else:
+                    err = _error(self.name, "quota", f"{self.label} rate limit or quota reached.")
+                err.retry_after = wait
+                raise err from e
             if e.code == 404 or ("model" in low and ("not found" in low or "does not exist" in low or "decommission" in low)):
                 raise _error(self.name, "model", f"{self.label}: model not available ({detail or e.reason}).") from e
             if e.code == 400 and ("response_format" in low or "json_schema" in low or "schema" in low):

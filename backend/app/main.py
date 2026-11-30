@@ -57,8 +57,43 @@ def ai_ready(s, provider) -> bool:
 
 
 def mark_ai_down(s, e: Exception, where: str) -> None:
+    if getattr(e, "kind", "") == "rate":
+        # A per-minute limit clears in seconds: this answer falls back, the next question tries AI again.
+        log.info("AI rate-limited during %s (session %s): %s", where, s.id[:6], e)
+        return
     s.ai_down, s.ai_down_at = str(e), time.time()
     log.warning("AI unavailable during %s (session %s, %s): %s", where, s.id[:6], getattr(e, "kind", "error"), e)
+
+
+# A per-minute rate limit (Gemini's free tier allows ~10 requests a minute) usually clears in seconds:
+# wait and try again before giving up on AI for this request.
+RATE_RETRY_DELAYS = (2.0, 4.0)
+RATE_MAX_WAIT_S = 6.0
+
+
+def with_rate_retry(fn, *args):
+    """Call fn; on a rate limit, wait briefly (backoff, or the service's own Retry-After if short) and retry."""
+    waited = 0.0
+    for attempt in range(len(RATE_RETRY_DELAYS) + 1):
+        try:
+            return fn(*args)
+        except ProviderError as e:
+            if getattr(e, "kind", "") != "rate" or attempt == len(RATE_RETRY_DELAYS):
+                raise
+            delay = RATE_RETRY_DELAYS[attempt]
+            hint = getattr(e, "retry_after", None)
+            if hint is not None:
+                delay = max(delay, float(hint))
+            if waited + delay > RATE_MAX_WAIT_S:
+                raise
+            log.info("rate-limited (%s); retrying in %.1f s", e, delay)
+            time.sleep(delay)
+            waited += delay
+
+
+def _busy_notice() -> str:
+    return ("The AI service is busy for a moment (too many requests), so this answer uses the document's own words. "
+            "Ask again in a few seconds for a fuller explanation.")
 
 
 def error(status: int, message: str) -> JSONResponse:
@@ -255,12 +290,13 @@ async def analyze(request: Request):
     if provider is None:  # Basic mode: real, grounded output from the agreement's own sentences
         return JSONResponse(await run_in_threadpool(_basic_payload, s, BASIC_NOTE))
     try:
-        analysis: Analysis = await run_in_threadpool(assess, s.doc, provider)
-        briefing = await run_in_threadpool(make_briefing, s.doc, analysis, provider, s.language)
+        analysis: Analysis = await run_in_threadpool(with_rate_retry, assess, s.doc, provider)
+        briefing = await run_in_threadpool(with_rate_retry, make_briefing, s.doc, analysis, provider, s.language)
     except ProviderError as e:
         # Never dead-end: quota, rate limits or network problems fall back to basic mode.
         mark_ai_down(s, e, "analyze")
-        return JSONResponse(await run_in_threadpool(_basic_payload, s, _fallback_notice(str(e))))
+        notice = _busy_notice() if getattr(e, "kind", "") == "rate" else _fallback_notice(str(e))
+        return JSONResponse(await run_in_threadpool(_basic_payload, s, notice))
     s.mode, s.base_analysis, s.analysis, s.briefing, s.ai_down = "ai", analysis, analysis, briefing, None
     if s.role:
         apply_role(s, s.role)
@@ -348,7 +384,8 @@ async def ask(request: Request):
     result, mode = None, "basic"
     if ai_ready(s, provider):
         try:
-            result = await run_in_threadpool(answer_question, text, s.doc, s.index, s.analysis, provider, s.language, s.role)
+            result = await run_in_threadpool(with_rate_retry, answer_question, text, s.doc, s.index, s.analysis,
+                                             provider, s.language, s.role)
             mode = "ai"
             if s.ai_down:
                 log.info("AI is answering again in session %s", s.id[:6])
@@ -356,7 +393,8 @@ async def ask(request: Request):
         except ProviderError as e:
             mark_ai_down(s, e, "ask")
             result = await run_in_threadpool(basic_answer, text, s.doc, s.index, s.analysis, s.language, s.role)
-            result.notices[0] = _fallback_notice(str(e))  # replaces the generic basic-mode note
+            # replaces the generic basic-mode note
+            result.notices[0] = _busy_notice() if getattr(e, "kind", "") == "rate" else _fallback_notice(str(e))
     if result is None:
         result = await run_in_threadpool(basic_answer, text, s.doc, s.index, s.analysis, s.language, s.role)
     payload = json.loads(result.model_dump_json())

@@ -28,7 +28,7 @@ _lock = threading.Lock()
 log = logging.getLogger("saysure")
 
 # How long a service rests after each kind of failure (seconds)
-REST = {"quota": 600, "auth": 24 * 3600, "model": 3600, "server": 60, "network": 60, "bad_output": 0}
+REST = {"quota": 600, "rate": 10, "auth": 24 * 3600, "model": 3600, "server": 60, "network": 60, "bad_output": 0}
 
 
 def _env(name: str, default: str = "") -> str:
@@ -158,14 +158,21 @@ class Failover:
             except ProviderError as e:
                 kind = getattr(e, "kind", "server")
                 self.last_error[p.name] = str(e)
-                if REST.get(kind):
-                    self.rest_until[p.name] = time.time() + REST[kind]
+                rest = REST.get(kind, 0)
+                wait = getattr(e, "retry_after", None)
+                if kind == "rate" and wait:         # the service said how long: a per-minute limit clears fast
+                    rest = min(max(wait, 2), 60)
+                elif wait:
+                    rest = max(rest, min(wait, 3600))
+                if rest:
+                    self.rest_until[p.name] = time.time() + rest
                 log.warning("AI service %s failed on %s (%s): %s", p.name, method, kind, e)
                 last = e
         if len(ready) > 1:
             names = ", ".join(p.label for p in ready)
             err = ProviderError(f"All AI services failed ({names}). Last: {last}")
             err.kind = getattr(last, "kind", "server")
+            err.retry_after = getattr(last, "retry_after", None)
             raise err
         raise last
 

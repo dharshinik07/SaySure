@@ -209,7 +209,11 @@ def answer_question(question: str, doc: IngestedDocument, index: ClauseIndex,
                     role: Optional[str] = None) -> AnswerResult:
     from app import i18n
     relevant = index.relevant(question, k=8, max_total=14)
-    user = f"{document_context(doc, relevant)}\n\nQUESTION: {mask(question)}"
+    from app.qa.understand import BRIEF
+    brief = bool(BRIEF.search(question))
+    fmt = ("\nFORMAT THE USER ASKED FOR: keep to exactly what they asked (" + BRIEF.search(question).group(0) +
+           "): one short claim, no follow_up." if brief else "")
+    user = f"{document_context(doc, relevant)}\n\nQUESTION: {mask(question)}{fmt}"
     from app.analysis.genre import detect
     g = detect(doc)
     note = "" if g.is_agreement else "\n\n" + DOC_SYSTEM_NOTE.format(label=f"{g.label}" + (f": {g.title}" if g.title else ""))
@@ -257,9 +261,14 @@ def answer_question(question: str, doc: IngestedDocument, index: ClauseIndex,
                  "; ".join(f"{r['clause']}: {r['reason']}" for r in report))
         return AnswerResult(**base, not_found=True, spoken=i18n.t("unverified", lang), verification=report)
 
+    if brief:  # "only the date", "in one sentence", "yes or no": exactly that, nothing more
+        kept, out.follow_up = kept[:1], None
     sentences = to_sentences(kept, doc)
     escalate = needs_escalation([s.clause for s in sentences], analysis)
-    say = say_parts(sentences, doc, lang) + ([i18n.t("escalate", lang)] if escalate else []) + ([out.follow_up] if out.follow_up else [])
+    if brief:  # spoken plainly, without "according to clause X," in front of a one-line answer
+        say = [sentences[0].text] + ([i18n.t("escalate", lang)] if escalate else [])
+    else:
+        say = say_parts(sentences, doc, lang) + ([i18n.t("escalate", lang)] if escalate else []) + ([out.follow_up] if out.follow_up else [])
     spoken = " ".join(say)
     return AnswerResult(**base, sentences=sentences, spoken=spoken, say=say,
                         display_numbers=display_numbers([s.text for s in sentences]),

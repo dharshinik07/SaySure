@@ -63,8 +63,16 @@ class Genre:
 _CACHE: dict[int, tuple[IngestedDocument, Genre]] = {}
 
 
+_FIELD_LINE = re.compile(r"^[A-Z][\w &/.]{1,40}:\s*(?=.*\d)|^(?:[\w ]*\b(?:date|name|roll|reg(?:ister)?|no|number|type|size|"
+                         r"pages?|author|by|course|class|semester|guide|email|phone)\b)\s*:", re.I)
+
+
 def _title(doc: IngestedDocument) -> str:
-    lines = [ln.strip() for ln in (doc.pages[0].text if doc.pages else "").splitlines()[:8] if ln.strip()]
+    from app.qa.noise import is_noise
+    # skip PDF properties and labelled fields ("Submission Date: ...") pasted above the real title
+    lines = [ln.strip() for ln in (doc.pages[0].text if doc.pages else "").splitlines()[:24]
+             if ln.strip() and not is_noise(ln) and not _FIELD_LINE.match(ln.strip())]
+    lines = lines[:8]
     for i, line in enumerate(lines):
         if 3 <= len(line) <= 120 and not re.match(r"^(page \d|\d+$)", line, re.I):
             nxt = lines[i + 1] if i + 1 < len(lines) else ""

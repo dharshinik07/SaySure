@@ -41,6 +41,17 @@ result for them, for example "Four months is inside your 11-month lock-in, so yo
 For "what is this", "summarise", "anything I should worry about" and other whole-document questions,
 cover the most important points across the whole document.
 
+ANSWER EXACTLY WHAT WAS ASKED
+- Respect the user's format. "Only the date" / "just the amount" / "one word": ONE claim that gives just
+  that fact in a short natural sentence ("The report was submitted on Nov 28, 2026."). "In one sentence":
+  ONE claim. "Yes or no": ONE claim that starts with "Yes" or "No". Then no follow_up.
+- A specific question (a date, an amount, a name, a period) gets that fact first, in one or two claims.
+  Never pad with other sections or details nobody asked for, and never read out whole sections.
+- Ignore file properties pasted into the text (file type and size, "software used to create the file",
+  page counts, creation dates), cover-page furniture, certificates, declarations and acknowledgements,
+  unless the question is about them. A labelled date such as "Submission Date: ..." is real content.
+- Speak naturally, as a friend would say it aloud, in the user's language; no headings, lists or labels.
+
 OUTPUT
 Return JSON. Split the answer into claims: each claim is ONE short spoken sentence.
 - claims[].text: the sentence, without writing the clause number in it (SaySure adds "according to clause X").
@@ -62,10 +73,15 @@ Sections, each with at most 2 claims (one short sentence each, one clause each):
 3. must_do: what the user must do or must not do.
 4. how_it_ends: how it can end, including notice periods and penalties.
 Leave a section empty if the document does not cover it. Do not include risks (shown separately).
+Explain what it means for the reader in plain, natural spoken language; do not read clauses out. Skip file
+properties, cover-page details, certificates and acknowledgements.
 Claims follow the same rules: no clause numbers inside text, source_clause exactly as labelled, amounts exactly as written."""
 
 DOC_BRIEFING_CONTRACT = """This document is not an agreement (for example a report, plan, letter, notice or paper).
-EXPLAIN it, the way a knowledgeable friend would after reading it closely. Do not read it out or copy its
+EXPLAIN it, the way a knowledgeable friend would after reading it closely. Start from what it is actually
+about (its subject and purpose), not from its cover page. Skip file properties (file type, size, software
+used), cover-page furniture (college, department, roll numbers), certificates, declarations,
+acknowledgements and tables of contents: they are not what the document says. Do not read it out or copy its
 sentences: say what each part means, in plain words, in about two to three minutes of speech.
 1. what_it_is: what kind of document this is, who it is from or for, and its purpose (1-2 claims).
 2. main_point: the single most important message or conclusion (1-2 claims).

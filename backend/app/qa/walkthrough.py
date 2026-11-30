@@ -15,6 +15,7 @@ from app.llm.schema import strict_schema
 from app.models.schemas import IngestedDocument
 from app.privacy.speech import speakable
 from app.qa.briefing import Briefing, Segment
+from app.qa.noise import is_noise
 from app.qa.understand import simplify, split_sentences
 from app.qa.verify import numbers_in_text
 
@@ -31,6 +32,9 @@ class _PlainBatch(BaseModel):
 WALK_PROMPT = """Explain each clause below in plain, everyday words, as a patient friend would, one clause at a time.
 For each clause give 1 to 3 short sentences: what it means for the person and anything they must do or could lose.
 Keep every amount, date, period and percentage exactly as written. Do not add facts, advice or opinions.
+Explain what it means rather than repeating it. If a part is only file properties (file type, size, software used),
+cover-page details, a certificate or an acknowledgement, say in one short sentence what that part is (for example
+"This is the cover page: the title, the author and the date.") and do not read it out.
 Return items in the same order, one per clause, using the clause id exactly as labelled."""
 
 
@@ -111,8 +115,10 @@ def build(doc: IngestedDocument, analysis, lang: str = "en", role: Optional[str]
             heading = f"{heading}: {c.title.title() if c.title.isupper() else c.title}"
         if not c.text:  # a heading with its parts below it
             continue
+        lines = plain.get(c.clause_id) or [simplify(s, role) for s in split_sentences(c.text) if not is_noise(s)]
+        if not lines:  # only file properties or certificate text: nothing to explain
+            continue
         n_clauses += 1
-        lines = plain.get(c.clause_id) or [simplify(s, role) for s in split_sentences(c.text)]
         for k, line in enumerate(lines):
             say = i18n.t("according", lang, ref=c.ref if i18n.norm(lang) == "en" else i18n.ref(c, lang),
                          text=line[:1].lower() + line[1:]) if k == 0 and c.label != "At" else line

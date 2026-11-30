@@ -84,13 +84,15 @@ class Sent:
     text: str
 
 
-def sentences(doc: IngestedDocument) -> list[Sent]:
+def sentences(doc: IngestedDocument, keep_metadata: bool = False) -> list[Sent]:
+    from app.qa.noise import is_metadata
     out = []
     for c in doc.clauses:
         if c.clause_id == "signatures" or not c.text:
             continue
         for s in split_sentences(c.text):
-            out.append(Sent(c, s))
+            if keep_metadata or not is_metadata(s):
+                out.append(Sent(c, s))
     return out
 
 
@@ -285,6 +287,7 @@ class Understood:
     intent: str
     lines: list[Line]
     lead: Optional[str] = None      # the direct answer, in our words (no clause of its own)
+    brief: bool = False             # the user asked for just this ("only the date", "in one sentence")
 
 
 GENERIC = set("""what whats is are the a an i me my do does did can could would should will may might of to in on for
@@ -871,8 +874,13 @@ def answer(q: str, doc: IngestedDocument, analysis, role: Optional[str] = None) 
     from app.voice.normalize import normalize_transcript, translate_terms
     from app.analysis.genre import is_agreement
     q = translate_terms(normalize_transcript(q))  # "kiraya kitna hai" -> rent how much; "four" -> 4
+    one = focused(q, doc, role)
+    if one is not None:
+        return one
+    brief = bool(BRIEF.search(q))
     if not is_agreement(doc):
-        return doc_answer(q, doc, analysis, role)
+        out = doc_answer(q, doc, analysis, role)
+        return shorten(out) if out is not None and brief else out
     f = facts(doc)
     for intent in detect(q):
         fn = {
@@ -891,9 +899,92 @@ def answer(q: str, doc: IngestedDocument, analysis, role: Optional[str] = None) 
         }[intent]
         out = fn()
         if out is not None:
-            return out
+            return shorten(out) if brief else out
     return None
 
+
+
+# --------------------------------------------------------------------------- one specific fact
+# "Tell me on which day the report is done. Only the date." -> "Nov 28, 2026." with its line, nothing else.
+
+BRIEF = re.compile(r"\b(only|just)\b(?!\s+(?:if|when|because))|\bin (?:one|a single|1) (?:sentence|line|word)\b|\bone[- ]word\b|"
+                   r"\bbriefly\b|\bin short\b|\bshort answer\b|\byes or no\b|\bno need to explain\b|\bnothing else\b", re.I)
+_MONTHS = r"(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|June?|July?|Aug(?:ust)?|Sep(?:t(?:ember)?)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)"
+ANY_DATE = re.compile(
+    rf"\b{_MONTHS}\.?\s+\d{{1,2}}(?:st|nd|rd|th)?,?\s+\d{{4}}\b"                      # Nov 28, 2026
+    rf"|\b\d{{1,2}}(?:st|nd|rd|th)?\s+(?:of\s+)?{_MONTHS}\.?,?\s+\d{{4}}\b"             # 28 November 2026
+    r"|\b\d{1,2}[/.-]\d{1,2}[/.-](?:\d{4}|\d{2})\b|\b\d{4}-\d{2}-\d{2}\b"               # 28/11/2026, 2026-11-28
+    rf"|\b{_MONTHS},?\s+\d{{4}}\b",                                                       # NOVEMBER 2026
+    re.I)
+_WHEN_Q = re.compile(r"\b(when|date|dated|day|which day|what day|deadline|due|submitted on|completed on|year|month)\b", re.I)
+_WHO_Q = re.compile(r"\b(who (?:wrote|made|prepared|submitted|did|authored|created)|author|written by|submitted by|"
+                    r"prepared by|whose|name of the (?:student|author|candidate)|by whom)\b", re.I)
+_DATE_LABEL = re.compile(r"\b(date|dated|submitted|submission|completed|completion|done|finished|issued|prepared|"
+                         r"published|effective|signed|commenc\w*|start\w*|made on|executed)\b", re.I)
+_BY_LINE = re.compile(r"^\s*(?:submitted|prepared|written|presented|compiled|done|authored|created)\s+by\b[:\s]*(.*)$", re.I)
+
+
+def _date_kind(q: str) -> bool:
+    return bool(_WHEN_Q.search(q)) and not re.search(r"\b(how long|how many days|period|duration)\b", q, re.I)
+
+
+def focused(q: str, doc: IngestedDocument, role: Optional[str] = None) -> Optional[Understood]:
+    """Answer a question that wants one fact (a date, who made it) with just that fact and its line."""
+    from app.analysis.genre import is_agreement
+    from app.qa.noise import asks_about_file, is_metadata
+    from app.qa.retrieve import tokens
+    brief = bool(BRIEF.search(q))
+    agreement = is_agreement(doc)
+    if agreement and not brief:
+        return None                       # agreements: the dates/money/... intents answer with their context
+    about_file = asks_about_file(q)
+    lines = sentences(doc, keep_metadata=True)
+    qwords = set(tokens(q)) - {"date", "day", "when", "which", "tell", "onli", "only", "just", "report", "document"}
+
+    if _WHO_Q.search(q):
+        for i, x in enumerate(lines):
+            m = _BY_LINE.match(x.text)
+            if m:
+                name = m.group(1).strip() or (lines[i + 1].text.strip() if i + 1 < len(lines) and lines[i + 1].clause is x.clause else "")
+                name = re.split(r"\s+(?:Department|Dept\.?|Roll|Reg(?:ister)?\.?|Under the guidance|Guided by)\b", name)[0].strip(" ,.")
+                if name:
+                    lead = f"{name}." if brief else f"It was {x.text.split(' by')[0].strip().lower()} by {name}."
+                    return Understood("who", [Line(x.text if m.group(1).strip() else f"{x.text} {name}", x.clause)], lead, brief)
+
+    if _date_kind(q):
+        best, best_score = None, -99.0
+        for i, x in enumerate(lines):
+            for m in ANY_DATE.finditer(x.text):
+                sc = 0.0
+                if _DATE_LABEL.search(x.text):
+                    sc += 3
+                sc += 2 * len(qwords & set(tokens(x.text)))
+                if re.search(r"\b\d{1,2}\b", m.group(0)) and re.search(r"\d{4}|\d{1,2}[/.-]\d{1,2}[/.-]\d{2}", m.group(0)):
+                    sc += 1.5                      # a full date beats "NOVEMBER 2026"
+                if is_metadata(x.text) and not about_file:
+                    sc -= 6                        # file creation/modified dates are not the document's date
+                if x.clause.clause_id == "preamble":
+                    sc += 0.5                      # title pages carry the document's own date
+                sc -= i * 0.001                    # earlier wins a tie
+                if sc > best_score:
+                    best, best_score = (x, m.group(0)), sc
+        if best is not None and best_score > -1:
+            x, value = best
+            label = (re.match(r"^\s*([A-Za-z][A-Za-z ]{2,40}?)\s*:", x.text) or [None, ""])[1].lower()
+            verb = next((v for k, v in (("submi", "submitted"), ("complet", "completed"), ("issu", "issued"),
+                                        ("publish", "published"), ("sign", "signed"), ("effective", "effective from"),
+                                        ("prepar", "prepared")) if k in label or k in x.text.lower()[:40]), None)
+            lead = f"{value}." if brief else (f"It was {verb} on {value}." if verb and verb != "effective from"
+                                              else f"It is effective from {value}." if verb else f"It is dated {value}.")
+            return Understood("dates", [Line(x.text, x.clause)], lead, brief)
+    return None
+
+
+def shorten(u: Understood) -> Understood:
+    """The user asked for a short answer: the lead, or the single best line."""
+    u.brief = True
+    u.lines = u.lines[:1]
+    return u
 
 # --------------------------------------------------------------------------- Tamil / Hindi wording
 _KIND_TR = {

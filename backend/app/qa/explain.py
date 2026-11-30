@@ -112,6 +112,9 @@ def _pieces(text: str) -> list[str]:
 
 
 def _good(s: str) -> bool:
+    from app.qa.noise import is_noise
+    if is_noise(s):
+        return False
     words = s.split()
     if len(words) < 6 or len(words) > 70:
         return False

@@ -131,6 +131,18 @@ rejects a changed number. If the model says "not mentioned" on a clearly underst
 parties), or every claim fails the check twice, SaySure answers with the document's own cited sentences instead.
 Each not-found or unverified answer is logged with the clauses searched and the reasons.
 
+**Answers fit the question.** "Tell me on which day the report is done. Only the date." gets "Nov 28, 2026.",
+with the line it came from on screen, not the first two sections. "Only", "just", "in one sentence" and "yes or no"
+are respected with or without AI. Title pages and PDF properties pasted onto a page ("File Type & Size: APPLICATION/PDF
+... Submission Date: Nov 28, 2026 ...") are split into their own lines, and file properties, certificates and
+acknowledgements are left out of briefings and answers unless you ask about them.
+
+**Rate limits don't switch you to basic mode.** A per-minute limit (Gemini's free tier allows about 10 requests a
+minute) is told apart from a used-up quota: SaySure waits a moment (the service's own Retry-After, or 2 then 4
+seconds) and tries again. If it is still busy, that one answer uses the document's own words, and the next question
+tries AI again. Analysing a document spends one call fewer (no separate classification), and none on contract
+extraction for reports.
+
 **Voice questions are never lost.** While SaySure records your question for the server, the browser's own
 speech recognition (Chrome, Edge) listens silently alongside it. If the server can't transcribe (quota, network,
 resting), the browser's transcript is used straight away, so you don't have to ask again. A small indicator under
@@ -219,8 +231,8 @@ Settings: `LOG_LEVEL`, `TRUST_PROXY` (use `X-Forwarded-For` for rate limits; def
 ```bash
 cd backend
 pip install -r requirements-dev.txt && playwright install chromium
-pytest                              # 284 unit + API tests (3 OCR tests skip without Tesseract)
-python -m tests.e2e.run_e2e         # 95 browser checks through the running app (both modes)
+pytest                              # 304 unit + API tests (3 OCR tests skip without Tesseract)
+python -m tests.e2e.run_e2e         # 97 browser checks through the running app (both modes)
 python scripts/eval_extraction.py   # risk-flag / extraction evaluation vs. gold labels
 ```
 

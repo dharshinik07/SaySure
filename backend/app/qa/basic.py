@@ -41,17 +41,84 @@ _ENDS_FIRST = re.compile(r"\b(terminat\w*|notice|lock[- ]?in|vacate|recall)\b", 
 _ENDS = re.compile(r"\b(terminat\w*|notice|lock[- ]?in|expir\w*|renew\w*|recall|leaves?|vacate|end this)\b", re.I)
 
 
-def split_sentences(text: str) -> list[str]:
+_MAX_SENT = 220
+
+
+def _split_periods(text: str) -> list[str]:
     out, start = [], 0
-    for m in re.finditer(r"\.(?=\s+[A-Z0-9(])", text):
+    for m in re.finditer(r"[.?!](?=\s+[A-Z0-9(\"“])", text):
         prev = re.findall(r"([A-Za-z.]+)$", text[start:m.start()])
-        if prev and (prev[0].lower().rstrip(".") in _ABBREV or len(prev[0].rstrip(".")) == 1):
+        if m.group(0) == "." and prev and (prev[0].lower().rstrip(".") in _ABBREV or len(prev[0].rstrip(".")) == 1):
             continue  # "Rs.", "Mr.", initials like "R."
         out.append(text[start:m.end()].strip())
         start = m.end()
     tail = text[start:].strip()
     if tail:
         out.append(tail)
+    return out
+
+
+def _field_split(sent: str) -> list[str]:
+    """"... 412 KB Software used to create the file: Word Submission Date: Nov 28, 2026" -> one piece per
+    "Label: value". Walk back from each colon over the label's words (stopping at a value such as a number
+    or an all-caps unit) and cut where the label starts."""
+    cuts = []
+    for m in re.finditer(r":\s", sent):
+        words = list(re.finditer(r"\S+", sent[:m.start()]))
+        label = []
+        for w in reversed(words[-6:]):
+            t = w.group(0)
+            if re.fullmatch(r"[\d,./-]+|[A-Z]{2,}[\d/]*|.*[.;,:]", t) and label:
+                break
+            label.append(w)
+        caps = [w for w in reversed(label) if w.group(0)[:1].isupper()]
+        if caps and caps[0].start() > 0:
+            cuts.append(caps[0].start())
+    out, last = [], 0
+    for c in sorted(set(cuts)):
+        if sent[last:c].strip():
+            out.append(sent[last:c].strip())
+        last = c
+    out.append(sent[last:].strip())
+    return [x for x in out if x]
+
+
+# a run of ALL-CAPS words (a title) glued to ordinary words
+_CAPS_EDGE = re.compile(r"(?<=[A-Z][A-Z])\s+(?=[A-Z](?:[a-z]|\s+[A-Z][a-z]))|(?<=[a-z0-9])\s+(?=(?:[A-Z]{2,}\s+){2,}[A-Z]{2,}\b)")
+
+
+def _split_long(s: str) -> list[str]:
+    """Pieces of at most ~_MAX_SENT characters, cut at ; , or a space."""
+    out = []
+    while len(s) > _MAX_SENT:
+        cut = max(s.rfind("; ", 0, _MAX_SENT), s.rfind(", ", 0, _MAX_SENT))
+        if cut < _MAX_SENT // 2:
+            cut = s.rfind(" ", 0, _MAX_SENT)
+        if cut <= 0:
+            break
+        out.append(s[:cut + 1].strip().rstrip(",;"))
+        s = s[cut + 1:].strip()
+    if s:
+        out.append(s)
+    return out
+
+
+def split_sentences(text: str) -> list[str]:
+    """Sentences, and for text without full stops (title pages, PDF properties, forms) its lines and
+    "Label: value" fields, so one fact can be quoted on its own instead of a whole page."""
+    out: list[str] = []
+    for block in re.split(r"\n+", text or ""):
+        block = block.strip()
+        if not block:
+            continue
+        for sent in _split_periods(block):
+            pieces = [sent]
+            if sent.count(":") >= 2 or (len(sent) > 120 and ":" in sent and not re.search(r"[.?!]\s", sent)):
+                pieces = _field_split(sent)
+            if len(sent) > 120 and not re.search(r"[.?!]\s", sent):
+                pieces = [y for x in pieces for y in _CAPS_EDGE.split(x) if y.strip()]
+            for piece in pieces:
+                out += _split_long(piece.strip())
     return [s for s in out if len(s) > 3]
 
 
@@ -84,6 +151,18 @@ def speak_quotes(sentences: list[CitedSentence], lang: str = "en") -> str:
 
 # ---------------------------------------------------------------- answers
 
+def _lower_first(text: str) -> str:
+    """"According to clause 3, the rent..." but not "...clause 3, submission Date: ..." or "...naveen N"."""
+    first = text.split(" ", 1)[0]
+    return text[:1].lower() + text[1:] if first.lower() in _LOWER_FIRST else text
+
+
+_LOWER_FIRST = {"the", "you", "your", "if", "there", "it", "this", "either", "a", "an", "any", "both", "each", "all",
+                "no", "only", "they", "he", "she", "we", "in", "on", "after", "before", "when", "for", "to", "as",
+                "rent", "interest", "prepayment", "money", "work", "payment", "during", "within", "unless", "until",
+                "money", "these", "those", "its", "their", "his", "her", "our", "one", "every", "where", "while"}
+
+
 def understood_answer(question: str, doc: IngestedDocument, analysis: Optional[Analysis], lang: str = "en",
                       role: Optional[str] = None) -> Optional[AnswerResult]:
     """An answer that understands the question type (see understand.py), or None."""
@@ -99,14 +178,20 @@ def understood_answer(question: str, doc: IngestedDocument, analysis: Optional[A
                                citation=l.clause.citation, clause_title=l.clause.title, label=l.clause.label,
                                calculation=l.calculation) for l in cited]
     lead = understand.tr(u.lead, lang)
+    if u.brief:  # "only the date", "in one sentence": say just that; the cited line is on screen
+        sentences = sentences[:1]
+        say = [lead] if lead else [sentences[0].text] if sentences else []
+        return AnswerResult(question=question, sentences=sentences, spoken=" ".join(say), say=say, notices=notices,
+                            display_numbers=[], retrieved=[x.clause for x in sentences], intent=u.intent, lead=lead)
     say = [x for x in [lead] + general if x]
     last = None
     for sent in sentences:
         ref = _ref(sent, lang)
+        ref = ref[:1].lower() + ref[1:] if ref.startswith("The ") else ref
         if sent.clause == last:
             say.append(sent.text)
         else:
-            say.append(i18n.t("according", lang, ref=ref, text=sent.text[:1].lower() + sent.text[1:])
+            say.append(i18n.t("according", lang, ref=ref, text=_lower_first(sent.text))
                        if sent.label != "At" else f"{i18n.t('said_at', lang, id=sent.clause)} {sent.text}")
         last = sent.clause
     escalate = u.intent in ("leave", "risks", "consequence") and needs_escalation([x.clause for x in sentences], analysis)
@@ -153,6 +238,8 @@ def basic_answer(question: str, doc: IngestedDocument, index: ClauseIndex, analy
             return AnswerResult(**base, not_found=True, spoken=not_found_text(doc, lang))
     # Ambiguity needs no extra step here: when two sections match, both cited sentences are shown.
     wants_amount = bool(re.search(r"\b(how much|amount|cost|price|fee|charges?)\b", question, re.I))
+    from app.qa.noise import asks_about_file, is_metadata
+    about_file = asks_about_file(question)
     candidates: list[tuple[float, CitedSentence]] = []
     for score, c in scored[:4]:
         if score < 0.4 * top:
@@ -160,6 +247,8 @@ def basic_answer(question: str, doc: IngestedDocument, index: ClauseIndex, analy
         title_hit = bool(q & set(tokens(c.title or "")))  # a clause titled "Prepayment" answers "pay off early"
         best, best_score = None, 0.0
         for s in split_sentences(c.text):
+            if not about_file and is_metadata(s):
+                continue  # PDF properties pasted on the first page are not what the document says
             st = set(tokens(s))
             if not (own & st) and not title_hit:
                 continue  # a synonym alone is not enough evidence
@@ -193,12 +282,13 @@ def basic_answer(question: str, doc: IngestedDocument, index: ClauseIndex, analy
 # ---------------------------------------------------------------- briefing
 
 def _pick(doc: IngestedDocument, test, limit: int, used: set) -> list[CitedSentence]:
+    from app.qa.noise import is_noise
     out = []
     for c in doc.clauses:
         if c.clause_id == "preamble" or not c.text:
             continue
         for s in split_sentences(c.text):
-            if s in used or not test(s):
+            if s in used or is_noise(s) or not test(s):
                 continue
             out.append(_sent(c, s))
             used.add(s)
@@ -254,7 +344,8 @@ def basic_briefing(doc: IngestedDocument, analysis: Analysis, lang: str = "en", 
     pre = doc.clause("preamble")
     what = []
     if pre and pre.text:
-        sents = [re.sub(r"^(?:[A-Z]{2,}\s+)+(?=[A-Z][a-z])", "", x) for x in split_sentences(pre.text)]
+        from app.qa.noise import is_noise
+        sents = [re.sub(r"^(?:[A-Z]{2,}\s+)+(?=[A-Z][a-z])", "", x) for x in split_sentences(pre.text) if not is_noise(x)]
         intro = next((x for x in sents if re.search(r"\b(between|offer|agreement is|policy)\b", x, re.I)), None) \
             or next((x for x in sents if len(x.split()) >= 6), None)
         if intro:

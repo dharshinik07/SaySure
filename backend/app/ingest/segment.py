@@ -39,6 +39,25 @@ _REF_NUM = re.compile(NUM)
 MAX_TOP_LEVEL_JUMP = 3
 
 
+
+def join_lines(lines: list[str]) -> str:
+    """Join a clause's lines. Wrapped prose joins with spaces; a short line that ends without punctuation
+    and is followed by a new item (a title-page line, "Submission Date: Nov 28, 2026", a name) keeps its
+    line break, so it can be read and quoted on its own instead of running into one giant sentence."""
+    out = ""
+    for i, ln in enumerate(lines):
+        ln = ln.strip()
+        if not ln:
+            continue
+        if out:
+            prev = out.rstrip()
+            hard = (len(prev.split("\n")[-1]) <= 70 and not re.search(r"[.,;:?!(\-–—&/]$", prev)
+                    and re.match(r"[A-Z0-9\u0B80-\u0BFF\u0900-\u097F(\[\"“]", ln) is not None)
+            out += ("\n" if hard else " ") + ln
+        else:
+            out = ln
+    return out.strip()
+
 def _key(clause_id: str) -> tuple[int, ...]:
     return tuple(int(p) for p in clause_id.split("."))
 
@@ -141,7 +160,7 @@ def segment(pages: list[PageText]) -> list[Clause]:
     clauses: list[Clause] = []
     ids: set[str] = set()
     for r in raw:
-        text = " ".join(r["lines"]).strip()
+        text = join_lines(r["lines"])
         if r["clause_id"] == "preamble" and not text:
             continue
         start = r["page_start"] or 1
@@ -262,7 +281,7 @@ def segment_parts(pages: list[PageText]) -> list[Clause]:
     # The first short block (usually the document's title) is the opening, not a section.
     if len(blocks) > 1:
         first = blocks[0]
-        body = " ".join(first["lines"])
+        body = join_lines(first["lines"])
         if len(f"{first['title'] or ''} {body}".split()) < 30:
             blocks.pop(0)
             text = f"{first['title']}: {body}" if first["title"] and body else (first["title"] or body)
@@ -270,7 +289,7 @@ def segment_parts(pages: list[PageText]) -> list[Clause]:
             clauses.append(Clause(clause_id="preamble", title=None, text=text, page_start=ps, page_end=ps))
     n = 0
     for b in blocks:
-        text = " ".join(b["lines"]).strip()
+        text = join_lines(b["lines"])
         if not text:
             continue
         pieces = _chunk(text.split()) if len(text.split()) > MAX_PART_WORDS * 1.4 else [text]

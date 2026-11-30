@@ -205,7 +205,7 @@ def main() -> int:
                   lambda: expect(page.locator('[data-step="split"]')).to_contain_text("Split into 7 sections by its headings", timeout=10000))
             expect(page.locator("#player")).to_be_visible(timeout=15000)
             check("A24 non-agreement is named and explained honestly",
-                  lambda: (expect(page.locator("#doc-title")).to_contain_text("Report"),
+                  lambda: (expect(page.locator("#doc-title")).to_contain_text(re.compile(r"Report|Research paper")),
                            expect(page.locator("#doc-warnings")).to_contain_text("not an agreement, so SaySure explains it"),
                            expect(page.locator("#tab-clauses")).to_have_text("Sections"),
                            expect(page.locator("#view-all")).to_have_text("Every section")))
@@ -220,6 +220,27 @@ def main() -> int:
             check("A28 unrelated question: 'This document does not mention that.'",
                   lambda: expect(page.locator(".a.notfound").last).to_contain_text("This document does not mention that."))
             page.screenshot(path=shots / "05-report.png")
+            page.get_by_role("button", name="End session").click()
+            expect(page.locator("#screen-upload")).to_be_visible()
+
+            # A report with PDF properties and a title page pasted in without full stops
+            from tests.test_precision_and_rate_limits import _report_pdf
+            title_pdf = shots / "irrigation_report.pdf"
+            _report_pdf(title_pdf)
+            page.set_input_files("#file", str(title_pdf))
+            expect(page.locator("#player")).to_be_visible(timeout=15000)
+            page.click("#p-play")
+            check("A29 the briefing explains the report, not its PDF properties",
+                  lambda: (expect(page.locator("#doc-title")).to_contain_text(re.compile(r"Report|Research paper")),
+                           expect(page.locator("#panel-briefing")).not_to_contain_text("APPLICATION/PDF"),
+                           expect(page.locator("#panel-briefing")).to_contain_text("soil moisture")))
+            n_spoken = len(spoken(page))
+            ask(page, "Tell me on which day the report is done. Only the date.")
+            check("A30 'only the date' gets only the date, spoken and shown",
+                  lambda: (expect(page.locator(".a").last).to_contain_text("Nov 28, 2026"),
+                           expect(page.locator(".a").last).not_to_contain_text("Department"),
+                           page.wait_for_function("window.__spoken.some(s => s.text === 'Nov 28, 2026.')", timeout=6000)))
+            page.screenshot(path=shots / "05b-only-the-date.png")
             page.get_by_role("button", name="End session").click()
             expect(page.locator("#screen-upload")).to_be_visible()
 
