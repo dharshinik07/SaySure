@@ -170,7 +170,17 @@ Gemini or Groq, follow the link to get a free key, paste it, and SaySure tests i
 and uses it at once. Keys are never sent back to the browser. A deployed site never lets visitors change keys
 (`ALLOW_KEY_SETUP=0`, the default in Docker and Render).
 
-## Run it (about 2 minutes)
+## Run it with one command (Docker)
+
+```bash
+docker compose up --build
+```
+
+Then open **http://localhost:8000**. It starts with no secret keys (basic mode). For AI explanations, copy
+`.env.example` to `.env` and set `GEMINI_API_KEY` and/or `GROQ_API_KEY` (both free); `compose.yaml` reads `.env` if it
+exists and never copies it into the image. The image includes Tesseract with English, Tamil and Hindi for scans.
+
+## Run it without Docker (about 2 minutes)
 
 Requirements: Python 3.11+. Optional: Tesseract OCR, only for scanned PDFs and photos (see below).
 
@@ -244,8 +254,8 @@ Settings: `LOG_LEVEL`, `TRUST_PROXY` (use `X-Forwarded-For` for rate limits; def
 - **Render:** push to GitHub → Render → *New → Blueprint* → pick the repo (`render.yaml` is included).
   It builds the `Dockerfile` and starts in basic mode. Add `GEMINI_API_KEY` and/or `GROQ_API_KEY` (free) or
   `OPENAI_API_KEY` in Render's environment settings for AI mode, never in the repo. The free tier sleeps when idle, so the first visit takes about a minute.
-- **Any Docker host:** `docker build -t saysure . && docker run -p 8000:8000 saysure`
-  (add `-e GEMINI_API_KEY=...` or `-e GROQ_API_KEY=...` for AI mode).
+- **Any Docker host:** `docker compose up --build` (or `docker build -t saysure . && docker run -p 8000:8000 saysure`;
+  add `-e GEMINI_API_KEY=...` or `-e GROQ_API_KEY=...` for AI mode).
 
 ## Tests
 
