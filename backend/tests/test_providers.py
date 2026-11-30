@@ -227,3 +227,19 @@ def test_openai_quota_still_rests_the_service(server):
     with pytest.raises(ProviderError) as ei:
         p.complete_json("s", "q", SCHEMA, "x")
     assert ei.value.kind == "quota" and [r["model"] for _, _, r in Fake.seen] == ["a"]
+
+
+def test_ocr_status_names_the_vision_service_that_is_free():
+    """Live: health said 'OpenAI' reads photos while OpenAI was out of quota and Gemini did the reading."""
+    import time as _t
+    from app.ingest import ocr
+    from app.llm import set_provider
+    a = OpenAICompatible("openai", "http://127.0.0.1:9", "k", ["m"], ["m"], vision=True, label="OpenAI")
+    g = OpenAICompatible("gemini", "http://127.0.0.1:9", "k", ["m"], ["m"], vision=True, label="Gemini")
+    f = Failover([a, g])
+    f.rest_until["openai"] = _t.time() + 600
+    set_provider(f)
+    try:
+        assert ocr._vision_service() == "Gemini"
+    finally:
+        set_provider(None)

@@ -739,3 +739,8 @@ Voice: a synthetic spoken question recorded by Chromium (webm/opus) was transcri
 Hindi ("kiraya kitna hai") exact; Tamil needs a real speaker (the synthetic voice mispronounced it).
 The user's real keys were first typed into `.env.example` (tracked); they were moved to `.env` (ignored) and the
 example restored before any commit.
+
+### 10.2 Repo and OCR (30 Nov 2026, 16:30 IST)
+- Pushed to https://github.com/dharshinik07/SaySure (public), branch `main` (renamed from `master`).
+- Vision OCR verified live with Gemini (photo and scanned PDF); health now names the vision service that is free.
+- Still open: valid OpenAI/Groq keys, Tesseract on Windows, native Tamil/Hindi speech, Render deploy, demo video.

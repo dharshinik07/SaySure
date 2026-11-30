@@ -123,10 +123,11 @@ def status() -> dict:
 def _vision_service() -> str:
     from app.llm import get_provider
     p = get_provider()
-    for x in getattr(p, "providers", []):
+    ready = p._ready("vision") if hasattr(p, "_ready") else []   # a service resting after an error is not reading
+    for x in ready or getattr(p, "providers", []):
         if x.vision:
             return x.label
-    return "OpenAI"
+    return getattr(p, "label", "OpenAI")
 
 
 def _prepare(img: Image.Image) -> Image.Image:

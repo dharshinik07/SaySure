@@ -318,9 +318,11 @@ question  -> mishearing fixes -> navigation command? -> BM25 retrieval over clau
   `gemini-2.5-flash(-lite)` are closed to new keys, so the defaults are now `gemini-3.8-flash`,
   `gemini-flash-latest`, then the fast lite models; an overloaded (503), hanging or rate-limited model is set aside for
   a few minutes and its sibling answers; model citations like "Clause 6.2" are mapped to clause 6.2. Analysing a
-  sample takes about 12–20 s on the free tier; an answer about 3–9 s. **Not checked live:** OpenAI and Groq (the keys
-  tried were out of quota or invalid, and failover skipped them correctly), OpenAI's voice, Tamil and Hindi speech from
-  a native speaker, and photo OCR through a vision model.
+  sample takes about 12–20 s on the free tier; an answer about 3–9 s. Photos and scans with no Tesseract installed: a
+  skewed, blurred phone photo of the loan page and the 3-page scanned rental PDF were read by Gemini vision (7–9 s;
+  the scan gave the same 24 clauses as the digital PDF) and answered correctly. **Not checked live:** OpenAI and Groq
+  (the keys tried were out of quota or invalid, and failover skipped them correctly), OpenAI's voice, Tamil and Hindi
+  speech from a native speaker, Tesseract OCR on Windows, and the Docker image / Render deploy.
 - **Basic mode understands common question types** (for agreements: money, periods, dates, leaving early, can/must,
   what-if, risks; for any document: summary, main point, a section's topic, next steps; for both: explain a
   clause or section, word meanings). It explains by selecting and simplifying the document's own sentences; it
@@ -381,8 +383,8 @@ Every requirement in *SaySure – Existing Technologies, Gaps and Build Blueprin
 
 ## Submission checklist (Round 2)
 
-- [ ] Code on GitHub, public, **starts without any secret keys** (basic mode). The repo is ready (no keys, no
-      `.env`, no virtualenvs or caches tracked); it still has to be created on GitHub and pushed.
+- [x] Code on GitHub, public, **starts without any secret keys** (basic mode): https://github.com/dharshinik07/SaySure
+      (no keys, no `.env`, no virtualenvs or caches tracked)
 - [ ] YouTube demo, up to 3 minutes (shot list matched to the current UI: `docs/demo-script.md`)
 - [x] Pitch deck PDF: `docs/SaySure-pitch-deck.pdf` (source: `docs/deck/deck.html`; screenshots retaken 30 Nov
       from the current UI with `backend/scripts/deck_shots.py`)
