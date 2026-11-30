@@ -117,7 +117,7 @@ your question or a checked sum, and a second model pass checks each claim agains
 | `GROQ_API_KEY` | Groq | **Free tier**; chat and Whisper speech-to-text |
 | `OPENAI_API_KEY` | OpenAI | chat, Whisper, voice, photos |
 | `OPENROUTER_API_KEY` + `OPENROUTER_MODEL` | OpenRouter | any model it hosts |
-| `OLLAMA_MODEL` | Ollama | local and offline, no key |
+| `OLLAMA_MODEL` | Ollama | local and offline, no key; set `OLLAMA_VISION=1` for a vision model (e.g. llama3.2-vision) to read photos |
 
 Each capability goes to a service that has it; the browser covers the rest (speech recognition and voice).
 `GET /api/health` lists the services, which one answered last, and any that are resting after an error.
@@ -138,10 +138,18 @@ are respected with or without AI. Title pages and PDF properties pasted onto a p
 acknowledgements are left out of briefings and answers unless you ask about them.
 
 **Rate limits don't switch you to basic mode.** A per-minute limit (Gemini's free tier allows about 10 requests a
-minute) is told apart from a used-up quota: SaySure waits a moment (the service's own Retry-After, or 2 then 4
-seconds) and tries again. If it is still busy, that one answer uses the document's own words, and the next question
-tries AI again. Analysing a document spends one call fewer (no separate classification), and none on contract
-extraction for reports.
+minute) is told apart from a used-up quota. If another service is free, the request moves there at once; if not,
+SaySure waits (the service's own Retry-After, or 2 then 4 seconds, 6 at most) and tries the same one again. If it is
+still busy, that one answer uses the document's own words, and the next question tries AI again. Speech-to-text
+never waits: the browser's transcript takes over.
+
+**Fewer requests per document.** Analysing an agreement takes two requests (extraction and briefing; no separate
+classification), a report one. The briefing's check is skipped for claims that restate their clause almost word
+for word, without dropping a "not" or an "unless"; answers to questions are always checked in full.
+
+**One status line under the mic** says who answers ("AI: Gemini", or "AI busy for a moment: document's own words"),
+who listens ("Voice: Groq Whisper"; tap to switch) and whose side you are on ("You: Tenant"). If server speech
+fails, the browser reads the sentence in your language, with no error shown.
 
 **Voice questions are never lost.** While SaySure records your question for the server, the browser's own
 speech recognition (Chrome, Edge) listens silently alongside it. If the server can't transcribe (quota, network,
@@ -231,8 +239,8 @@ Settings: `LOG_LEVEL`, `TRUST_PROXY` (use `X-Forwarded-For` for rate limits; def
 ```bash
 cd backend
 pip install -r requirements-dev.txt && playwright install chromium
-pytest                              # 304 unit + API tests (3 OCR tests skip without Tesseract)
-python -m tests.e2e.run_e2e         # 97 browser checks through the running app (both modes)
+pytest                              # 326 unit + API tests (3 OCR tests skip without Tesseract)
+python -m tests.e2e.run_e2e         # 99 browser checks through the running app (both modes)
 python scripts/eval_extraction.py   # risk-flag / extraction evaluation vs. gold labels
 ```
 

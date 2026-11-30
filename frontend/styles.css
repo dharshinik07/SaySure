@@ -482,8 +482,14 @@ a.primary.disabled { opacity: .45; pointer-events: none; }
 .stop { grid-area: stop; justify-self: center; background: none; border: 1px solid var(--ink-2); border-radius: 999px; padding: 0.15rem 0.75rem; font-size: var(--s--2); font-weight: 600; cursor: pointer; }
 .stop:hover { border-color: var(--violet); color: var(--violet); }
 /* Which ear is listening: server speech-to-text, or the browser's own */
-.voice-engine { grid-area: engine; justify-self: start; display: inline-flex; align-items: center; gap: 0.45rem; background: none; border: 0; padding: 0.1rem 0;
-                font-family: var(--f-type); font-size: 0.74rem; color: var(--ink-2); cursor: pointer; }
+/* Calm status line: who answers, who listens, whose side */
+.status-row { grid-area: engine; display: flex; flex-wrap: wrap; align-items: center; gap: 0.2rem 1rem; }
+.st-item { display: inline-flex; align-items: center; gap: 0.45rem; padding: 0.1rem 0;
+           font-family: var(--f-type); font-size: 0.74rem; color: var(--ink-2); }
+.voice-engine { background: none; border: 0; cursor: pointer; }
+#role-indicator::before { content: ""; width: 0.5rem; height: 0.5rem; border-radius: 1px; background: var(--violet); flex: none; }
+#ai-engine[data-engine="server"] .ve-dot { background: var(--green); }
+#ai-engine[data-engine="fallback"] .ve-dot { background: var(--saffron); }
 .voice-engine:hover #voice-engine-text { text-decoration: underline; }
 .ve-dot { width: 0.5rem; height: 0.5rem; border-radius: 50%; background: var(--ink-3); flex: none; }
 .voice-engine[data-engine="server"] .ve-dot { background: var(--green); }

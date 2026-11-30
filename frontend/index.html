@@ -301,9 +301,15 @@
         </button>
         <button id="stop-speaking" class="stop" hidden>Stop speaking</button>
         <p id="mic-status" class="mic-status" role="status" aria-live="polite"></p>
-        <button id="voice-engine" class="voice-engine" type="button" data-engine="browser" data-no-i18n>
-          <span class="ve-dot" aria-hidden="true"></span><span id="voice-engine-text">Voice: browser speech</span>
-        </button>
+        <div class="status-row" data-no-i18n>
+          <span id="ai-engine" class="st-item" data-engine="browser" role="status" aria-live="polite">
+            <span class="ve-dot" aria-hidden="true"></span><span id="ai-engine-text">Basic mode</span>
+          </span>
+          <button id="voice-engine" class="voice-engine st-item" type="button" data-engine="browser">
+            <span class="ve-dot" aria-hidden="true"></span><span id="voice-engine-text">Voice: browser speech</span>
+          </button>
+          <span id="role-indicator" class="st-item" hidden></span>
+        </div>
       </div>
 
       </aside>

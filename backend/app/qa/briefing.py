@@ -142,7 +142,7 @@ def make_briefing(doc: IngestedDocument, analysis: Analysis, provider: Provider,
     raw = model.model_validate(provider.complete_json(system, user, strict_schema(model), "briefing"))
 
     all_claims = [c for key, _ in plan for c in getattr(raw, key)[:limits(key)]]
-    kept, report = verify_claims(all_claims, doc.clauses, provider)
+    kept, report = verify_claims(all_claims, doc.clauses, provider, trust_close=True)  # saves a request when it can
     kept_ids = {id(c) for c in kept}
 
     sections, spoken_parts, texts = [], [], []

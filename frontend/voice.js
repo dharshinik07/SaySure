@@ -46,11 +46,15 @@
     hooks?.onStop?.();
   }
 
-  const useServer = () => serverTTS && window.SaySure?.state.aiConfigured && window.SaySure?.state.caps?.tts !== false && !window.SaySure?.state.aiDown;
+  // Server voice is used when an AI service offers it; after a failure the browser speaks for a minute,
+  // then the server is tried again. Nothing is announced: the user just keeps hearing the answer.
+  let serverTTSAfter = 0;
+  const useServer = () => serverTTS && Date.now() >= serverTTSAfter && window.SaySure?.state.aiConfigured
+    && window.SaySure?.state.caps?.tts !== false;
 
   async function fetchAudio(text, slow) {
-    const res = await fetch("/api/tts", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text, slow }) });
-    if (res.status === 503 || res.status === 502) { serverTTS = false; throw new Error("server speech unavailable"); }
+    const res = await fetch("/api/tts", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text, slow, language: window.Lang?.code || "en" }) });
+    if (res.status === 503 || res.status === 502) { serverTTSAfter = Date.now() + 60000; throw new Error("server speech unavailable"); }
     if (!res.ok) throw new Error("tts failed");
     return URL.createObjectURL(await res.blob());
   }
@@ -135,7 +139,8 @@
         }
         audioEl = new Audio(url);
         audioEl.onended = next;
-        audioEl.onerror = next;
+        // a clip that can't play is read by the browser instead, so no sentence is skipped
+        audioEl.onerror = () => { if (token === speakToken) browserSay(item.say, slow, token, next); };
         await audioEl.play();
         return;
       } catch {
@@ -283,6 +288,7 @@
       }
     } catch { /* offline: keep what we know */ }
     updateEngine();
+    window.SaySure?.updateStatus?.();
   }
   function serverUnavailable(body) {
     const s = st();

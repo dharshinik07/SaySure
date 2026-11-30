@@ -154,8 +154,26 @@ def _cited_text(cl: Claim, by_id: dict) -> str:
     return "\n".join(f"[Clause {i}] {by_id[i].title or ''} {by_id[i].text}" for i in cl.cited() if i in by_id)
 
 
+_NEG = re.compile(r"\b(not|no|never|without|cannot|can't|won't|don't|doesn't|nor|unless|except)\b", re.I)
+
+
+def close_to_text(claim: str, cited: str) -> bool:
+    """The claim restates the cited text: nearly all its content words are there, and it doesn't add or drop
+    a negation or an exception. Such a claim needs no model to confirm it."""
+    from app.qa.retrieve import tokens
+    words = set(tokens(claim))
+    if len(words) < 3:
+        return False
+    have = set(tokens(cited))
+    if len(words & have) / len(words) < 0.85:
+        return False
+    return bool(_NEG.search(claim)) == bool(_NEG.search(cited))
+
+
 def verify_claims(claims: list[Claim], allowed: list[Clause], provider: Optional[Provider],
-                  question: str = "") -> tuple[list[Claim], list[dict]]:
+                  question: str = "", trust_close: bool = False) -> tuple[list[Claim], list[dict]]:
+    """trust_close: accept claims that closely restate their clause without asking the model (used for the
+    briefing, to save a request on free tiers). Answers to questions are always checked in full."""
     by_id = {c.clause_id: c for c in allowed}
     report: list[dict] = []
     kept: list[Claim] = []
@@ -175,6 +193,16 @@ def verify_claims(claims: list[Claim], allowed: list[Clause], provider: Optional
             report.append({"claim": cl.text, "clause": cl.source_clause, "supported": False, "reason": "a number in the claim is not in the cited clauses"})
         else:
             pending.append(cl)
+    if trust_close and pending:
+        rest = []
+        for cl in pending:
+            if not cl.calculation and close_to_text(cl.text, _cited_text(cl, by_id)):
+                kept.append(cl)
+                report.append({"claim": cl.text, "clause": cl.source_clause, "supported": True,
+                               "reason": "restates the cited text"})
+            else:
+                rest.append(cl)
+        pending = rest
     if not pending:
         return kept, report
     if provider is None:  # nothing else to check with

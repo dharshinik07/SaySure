@@ -285,7 +285,7 @@
 
   // ---------- main ----------
   function renderMain() {
-    window.Voice?.updateEngine?.();
+    updateStatus();
     const d = state.doc;
     const type = state.analysis.document_type;
     const g = state.doc.genre || { agreement: true };
@@ -404,7 +404,29 @@
   });
 
   // ---------- G6: personalised risk ----------
+  // The status line under the mic: which AI answers, and whose side the answers take
+  function updateStatus(busy = false) {
+    const el = $("ai-engine");
+    if (!el) return;
+    const caps = state.caps || {};
+    let text, kind;
+    if (state.mode === "ai" && !state.aiDown && !busy) {
+      text = `${L("AI:")} ${caps.chat_engine || L("on")}`; kind = "server";
+    } else if (state.aiConfigured) {
+      text = busy ? L("AI busy for a moment: document's own words") : L("AI resting: document's own words"); kind = "fallback";
+    } else {
+      text = L("Basic mode: no AI key"); kind = "browser";
+    }
+    el.dataset.engine = kind;
+    $("ai-engine-text").textContent = text;
+    const role = (state.roles || []).find((r) => r.id === state.role);
+    $("role-indicator").hidden = !role;
+    if (role) $("role-indicator").textContent = `${L("You:")} ${L(role.label)}`;
+    window.Voice?.updateEngine?.();
+  }
+
   function renderRoles() {
+    updateStatus();
     const roles = state.roles || [];
     $("role-picker").hidden = !roles.length;
     $("role-chips").innerHTML = roles.map((r) =>
@@ -802,11 +824,13 @@
         (r.escalate ? `<p class="lawyer">${esc(L("This is important. Consider speaking to a lawyer or trusted advisor before agreeing."))} <button type="button" class="text-btn help-link">${esc(L("Free legal help"))}</button></p>` : "") +
         (r.follow_up ? `<p class="note">${esc(r.follow_up)}</p>` : "");
     }
+    updateStatus((r.notices || []).some((n) => /^The AI service is busy for a moment/.test(n)));
     if (r.mode === "ai" && state.aiDown) {  // AI recovered mid-session: show it
       state.aiDown = false; state.mode = "ai"; state.notice = null;
       $("main-notice").hidden = true;
       const badge = $("doc-title").querySelector(".mode");
       if (badge) { badge.className = "mode ai"; badge.textContent = L("AI explanations"); }
+      updateStatus();
     }
     for (const n of r.notices || []) {
       if (quietNote(n)) continue;
@@ -1147,7 +1171,7 @@
   $("open-help").addEventListener("click", () => $("help-dialog").showModal());
 
   // expose for voice.js and tests
-  window.SaySure = { ask, state, goToClause, selectTab, startBriefing };
+  window.SaySure = { ask, state, goToClause, selectTab, startBriefing, updateStatus };
 
   if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {});
 })();

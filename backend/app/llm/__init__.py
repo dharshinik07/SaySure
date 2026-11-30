@@ -28,6 +28,12 @@ _lock = threading.Lock()
 log = logging.getLogger("saysure")
 
 # How long a service rests after each kind of failure (seconds)
+# A per-minute limit usually clears in seconds. When no other service can take the request, wait and
+# try the same one again (these delays) before resting it; never more than RATE_MAX_WAIT_S in total.
+RATE_RETRY_DELAYS = (2.0, 4.0)
+RATE_MAX_WAIT_S = 6.0
+_sleep = time.sleep  # tests replace this
+
 REST = {"quota": 600, "rate": 10, "auth": 24 * 3600, "model": 3600, "server": 60, "network": 60, "bad_output": 0}
 
 
@@ -70,11 +76,13 @@ def build_providers(only: Optional[str] = None) -> list:
     if _env("OPENROUTER_API_KEY") and _env("OPENROUTER_MODEL"):
         found["openrouter"] = OpenAICompatible(
             "openrouter", "https://openrouter.ai/api/v1", _env("OPENROUTER_API_KEY"),
-            _models("OPENROUTER_MODEL", []), _models("OPENROUTER_SMALL_MODEL", []), label="OpenRouter")
+            _models("OPENROUTER_MODEL", []), _models("OPENROUTER_SMALL_MODEL", []), label="OpenRouter",
+            vision=_env("OPENROUTER_VISION", "0") == "1")
     if _env("OLLAMA_MODEL"):
         found["ollama"] = OpenAICompatible(
             "ollama", _env("OLLAMA_BASE_URL", "http://localhost:11434/v1"), "",
-            _models("OLLAMA_MODEL", []), _models("OLLAMA_SMALL_MODEL", []), json_schema=True, label="Ollama (local)")
+            _models("OLLAMA_MODEL", []), _models("OLLAMA_SMALL_MODEL", []), json_schema=True, label="Ollama (local)",
+            vision=_env("OLLAMA_VISION", "0") == "1")  # e.g. llama3.2-vision, llava
     order = [x.strip() for x in _env("PROVIDER_ORDER", "openai,gemini,groq,openrouter,ollama").split(",")]
     out = [found[n] for n in order if n in found] + [p for n, p in found.items() if n not in order]
     return [p for p in out if only is None or p.name == only]
@@ -128,6 +136,13 @@ class Failover:
             return 0
         return max(0, int(min(self.rest_until.get(p.name, 0) for p in capable) - time.time()) + 1)
 
+    def chat_engine(self) -> Optional[str]:
+        """The service that answers now: the last one that worked if it is still free, else the first free one."""
+        ready = self._ready(None)
+        active = next((p for p in ready if p.name == self.active), None)
+        p = active or (ready[0] if ready else None)
+        return getattr(p, "label", None) if p else None
+
     def asr_engine(self) -> Optional[str]:
         ready = self._ready("asr")
         return ready[0].asr_label if ready and hasattr(ready[0], "asr_label") else None
@@ -147,33 +162,59 @@ class Failover:
                                   f"{self.last_error.get(p.name, 'an error')}")
                 e.kind = "resting"
                 raise e
-            ready = [min(waiting, key=lambda p: self.rest_until.get(p.name, 0))]  # all resting: try the soonest
+            soonest = min(waiting, key=lambda p: self.rest_until.get(p.name, 0))
+            left = self.rest_until.get(soonest.name, 0) - time.time()
+            if 0 < left <= RATE_RETRY_DELAYS[-1]:   # a short rest (a per-minute limit): wait it out
+                _sleep(left)
+            ready = [soonest]  # all resting: try the soonest
         last: Optional[ProviderError] = None
-        for p in ready:
-            try:
-                out = getattr(p, method)(*args, **kwargs)
-                self.active = p.name
-                self.rest_until.pop(p.name, None)
-                return out
-            except ProviderError as e:
-                kind = getattr(e, "kind", "server")
-                self.last_error[p.name] = str(e)
-                rest = REST.get(kind, 0)
-                wait = getattr(e, "retry_after", None)
-                if kind == "rate" and wait:         # the service said how long: a per-minute limit clears fast
-                    rest = min(max(wait, 2), 60)
-                elif wait:
-                    rest = max(rest, min(wait, 3600))
-                if rest:
-                    self.rest_until[p.name] = time.time() + rest
-                log.warning("AI service %s failed on %s (%s): %s", p.name, method, kind, e)
-                last = e
+        retried = False
+        for n, p in enumerate(ready):
+            last_option = n == len(ready) - 1
+            waited, attempt = 0.0, 0
+            while True:
+                try:
+                    out = getattr(p, method)(*args, **kwargs)
+                    self.active = p.name
+                    self.rest_until.pop(p.name, None)
+                    return out
+                except ProviderError as e:
+                    # Rate-limited and nobody else can take it: wait briefly and try the same service again.
+                    delay = None
+                    if (getattr(e, "kind", "") == "rate" and last_option and cap not in ("asr", "tts")
+                            and attempt < len(RATE_RETRY_DELAYS)):
+                        delay = max(RATE_RETRY_DELAYS[attempt], float(getattr(e, "retry_after", None) or 0))
+                        if waited + delay > RATE_MAX_WAIT_S:
+                            delay = None
+                    if delay is None:
+                        err = e
+                        break
+                    log.info("%s rate-limited on %s; retrying in %.1f s", p.label, method, delay)
+                    _sleep(delay)
+                    waited += delay
+                    attempt += 1
+                    retried = True
+            e = err
+            kind = getattr(e, "kind", "server")
+            self.last_error[p.name] = str(e)
+            rest = REST.get(kind, 0)
+            wait = getattr(e, "retry_after", None)
+            if kind == "rate" and wait:         # the service said how long: a per-minute limit clears fast
+                rest = min(max(wait, 2), 60)
+            elif wait:
+                rest = max(rest, min(wait, 3600))
+            if rest:
+                self.rest_until[p.name] = time.time() + rest
+            log.warning("AI service %s failed on %s (%s): %s", p.name, method, kind, e)
+            last = e
         if len(ready) > 1:
             names = ", ".join(p.label for p in ready)
             err = ProviderError(f"All AI services failed ({names}). Last: {last}")
             err.kind = getattr(last, "kind", "server")
             err.retry_after = getattr(last, "retry_after", None)
+            err.retried = retried
             raise err
+        last.retried = retried
         raise last
 
     def complete_json(self, *a, **k):

@@ -506,7 +506,18 @@ def permission(q: str, doc, f: Facts, role) -> Optional[Understood]:
     return Understood("permission", [line] + [_plain(x, role) for x in hits[1:2]], lead)
 
 
+_CANT_Q = re.compile(r"can'?t|cannot|not allowed|shouldn'?t|must not|prohibit|restrict|forbidden|not permitted", re.I)
+_CANT = re.compile(r"\b(shall not|must not|will not|may not|cannot|is not (?:allowed|permitted)|are not (?:allowed|permitted)|"
+                   r"not (?:to|be) (?:allowed|permitted)|without (?:the )?(?:prior )?(?:written )?(?:consent|permission|approval)|"
+                   r"only (?:for|as|with)|prohibited|not allowed|no (?:pets|smoking|subletting|guests))\b", re.I)
+
+
 def obligations(q, doc, f, role) -> Optional[Understood]:
+    if _CANT_Q.search(q):  # "What can't I do?": the restrictions, not every duty
+        nots = [s for s in sentences(doc) if _CANT.search(s.text)]
+        mine = [s for s in nots if any(re.search(rf"\b{w}\b", s.text, re.I) for w in _role_words(role))] or nots
+        if mine:
+            return Understood("obligations", [_plain(s, role) for s in mine[:4]], "Here is what you may not do, or may do only with permission.")
     sents = [s for s in sentences(doc) if re.search(r"\b(shall|must|agrees? to|is required to|is responsible|will pay|has to)\b", s.text, re.I)]
     mine = [s for s in sents if any(re.search(rf"\b{w}\b", s.text, re.I) for w in _role_words(role))] or \
         [s for s in sents if re.search(r"\byou\b", s.text, re.I)] or sents
@@ -770,15 +781,15 @@ def define(q, doc, role) -> Optional[Understood]:
 
 INTENTS = [
     ("explain", r"\b(explain|meaning of|mean|simple words|simplify|in simple)\b.*\b(clause|section|para(?:graph)?|point)\s+\d|\b(clause|section)\s+\d+(?:\.\d+)*\b.*\b(mean|explain|simple)"),
-    ("overview", r"\bsummar|\b(overview|what is this|what's this|about this|what does (?:this|it|the (?:document|agreement|contract|paper)) say|what is (?:it|this document|this agreement) about|main points|key points|tell me about|explain (?:this|the|it|everything)|in short|gist|tl;?dr|what kind of)\b"),
-    ("risks", r"\b(risk|risky|worry|worried|catch|hidden|unfair|red flag|danger|careful|watch out|problem|trap|bad clause|should i sign|safe to sign|anything wrong)\b"),
+    ("overview", r"\bsummar|\b(overview|what is this|what's this|about this|what does (?:this|it|the (?:document|agreement|contract|paper)) say|what is (?:it|this document|this agreement) about|main points|key points|tell me about (?:this|it|the (?:document|agreement|contract|paper|report|letter|policy))\b|explain (?:this|it|everything|the (?:document|agreement|contract|paper|report|letter|policy))\b|in short|gist|tl;?dr|what kind of)\b"),
+    ("risks", r"\b(risks?|risky|worry|worried|worries|catch|catches|hidden|unfair|red flags?|danger\w*|careful|watch out|problems?|traps?|bad clauses?|should i sign|safe to sign|anything wrong|concerns?)\b"),
     ("leave", _LEAVE + r"|\bearly exit\b|\bbreak the (?:lease|agreement)\b"),
     ("define", r"(\bmean|\bmeaning\b|\bdefin|\bwhat(?: is|'s) an? )\b.*\b(" + "|".join(re.escape(k.split()[0]) for k in GLOSSARY) + r")"
                r"|\b(" + "|".join(re.escape(k.split()[0]) for k in GLOSSARY) + r")\w*\b.*\bmean"),
     ("who", r"^\s*who\b|\bparties\b"),
     ("consequence", r"\bwhat (?:happens|will happen|if)\b|\bif (?:i|we|the|my)\b.*\?$|\bif (?:i|we) (?:miss|don't|do not|fail|pay late|default|break|delay)"),
     ("permission", r"^\s*(can|could|may|am|is|are)\s+(i|we|my|the|they|he|she|it)\b.*|\ballowed\b|\bpermitted\b"),
-    ("obligations", r"\b(must i|do i have to|have to|am i required|my (?:duties|responsibilit|obligations)|what (?:do|should) i (?:need to )?do|obligation|rules?|conditions|dos and don'?ts|not allowed|what am i (?:not )?allowed)"),
+    ("obligations", r"\b(must i|do i have to|have to|am i required|my (?:duties|responsibilit|obligations)|what (?:do|should) i (?:need to )?do|obligation|rules?|conditions|dos and don'?ts|not allowed|what am i (?:not )?allowed|(?:can'?t|cannot|shouldn'?t|must not) i\b|what (?:can'?t|cannot|shouldn'?t) i|prohibit|restrict)"),
     ("dates", r"^\s*when\b|\bdue date|\bdeadline|\bby when\b|\bwhen (?:is|do|should|must)\b"),
     ("money", r"\b(how much|amount|amounts|total|cost|costs|price|fee|fees|charge|charges|rent|deposit|salary|stipend|emi|instal|interest|penalt|fine|pay)\b"),
     ("period", r"\b(how long|period|lock[- ]?in|notice|duration|tenure|term|bond|probation|valid)\b"),
@@ -998,6 +1009,15 @@ _KIND_TR = {
     "borrower": ("கடன் வாங்குபவர்", "कर्ज़दार"),
 }
 _LEADS = [
+    (r"^It was submitted on (.+?)\.$", "இது {0} அன்று சமர்ப்பிக்கப்பட்டது.", "यह {0} को जमा किया गया।"),
+    (r"^It was completed on (.+?)\.$", "இது {0} அன்று முடிக்கப்பட்டது.", "यह {0} को पूरा हुआ।"),
+    (r"^It was issued on (.+?)\.$", "இது {0} அன்று வழங்கப்பட்டது.", "यह {0} को जारी किया गया।"),
+    (r"^It was published on (.+?)\.$", "இது {0} அன்று வெளியிடப்பட்டது.", "यह {0} को प्रकाशित हुआ।"),
+    (r"^It was signed on (.+?)\.$", "இது {0} அன்று கையெழுத்திடப்பட்டது.", "इस पर {0} को हस्ताक्षर हुए।"),
+    (r"^It was prepared on (.+?)\.$", "இது {0} அன்று தயாரிக்கப்பட்டது.", "यह {0} को तैयार किया गया।"),
+    (r"^It is effective from (.+?)\.$", "இது {0} முதல் நடைமுறைக்கு வருகிறது.", "यह {0} से लागू है।"),
+    (r"^It is dated (.+?)\.$", "இதன் தேதி {0}.", "इसकी तारीख {0} है।"),
+    (r"^It was (?:submitted|prepared|written|presented|compiled|done|authored|created) by (.+?)\.$", "இதைச் சமர்ப்பித்தவர் {0}.", "इसे {0} ने जमा किया।"),
     (r"^Yes, it costs you\. (.+?) is inside the (.+?)\.$", "ஆம், இதற்குச் செலவாகும். {0} என்பது {1} காலத்துக்குள் வருகிறது.", "हाँ, इसकी कीमत चुकानी होगी। {0}, {1} के अंदर है।"),
     (r"^Yes, you can, but it costs you\. (.+?) is inside the (.+?)\.$", "முடியும், ஆனால் செலவாகும். {0} என்பது {1} காலத்துக்குள் வருகிறது.", "हाँ, कर सकते हैं, पर कीमत लगेगी। {0}, {1} के अंदर है।"),
     (r"^It can cost you, if that condition applies\. (.+?) is inside the (.+?)\.$", "அந்த நிபந்தனை பொருந்தினால் செலவாகும். {0} என்பது {1} காலத்துக்குள் வருகிறது.", "वह शर्त लागू हो तो कीमत लगेगी। {0}, {1} के अंदर है।"),
@@ -1014,6 +1034,7 @@ _FIXED = {
     "Here is what happens if you leave or end it early.": ("சீக்கிரம் வெளியேறினால் அல்லது முடித்தால் என்ன ஆகும்:", "जल्दी छोड़ने या खत्म करने पर क्या होगा:"),
     "Here is what the document says would happen.": ("ஆவணம் சொல்வது இதுதான்:", "दस्तावेज़ के अनुसार यह होगा:"),
     "Here is what you must do under this document.": ("இந்த ஆவணப்படி நீங்கள் செய்ய வேண்டியவை:", "इस दस्तावेज़ के अनुसार आपको यह करना है:"),
+    "Here is what you may not do, or may do only with permission.": ("நீங்கள் செய்யக்கூடாதவை, அல்லது அனுமதியுடன் மட்டுமே செய்யக்கூடியவை:", "आप क्या नहीं कर सकते, या केवल अनुमति से कर सकते हैं:"),
     "Here is what each side must do.": ("ஒவ்வொரு தரப்பும் செய்ய வேண்டியவை:", "हर पक्ष को यह करना है:"),
     "These are the dates and deadlines in it.": ("இதிலுள்ள தேதிகளும் கெடுகளும்:", "इसकी तारीख़ें और समय-सीमाएँ:"),
     "No, the agreement does not allow it.": ("இல்லை, ஒப்பந்தம் இதை அனுமதிக்கவில்லை.", "नहीं, अनुबंध इसकी अनुमति नहीं देता।"),

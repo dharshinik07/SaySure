@@ -259,6 +259,8 @@ def main() -> int:
             page.locator(".role-chip", has_text="Tenant").click()
             page.get_by_role("tab", name="Risks").click()
             check("D1 choosing 'Tenant' marks risks that hit you", lambda: expect(page.locator(".for-you").first).to_be_visible())
+            check("D1b the status line shows whose side the answers take",
+                  lambda: expect(page.locator("#role-indicator")).to_have_text("You: Tenant"))
             check("D1a choosing a role adds a 'For you' line to the briefing and says it",
                   lambda: (expect(page.locator("#player-section")).to_have_text("For you"),
                            page.wait_for_function("window.__spoken.some(s => s.text.includes('You are the tenant'))", timeout=6000)))
@@ -429,6 +431,9 @@ def main() -> int:
             # Server speech-to-text fails (quota, resting): the question must not be lost
             check("B16a voice indicator shows the server is listening",
                   lambda: expect(page.locator("#voice-engine")).to_have_attribute("data-engine", "server"))
+            check("B16a2 status line names the AI that answers",
+                  lambda: (expect(page.locator("#ai-engine")).to_have_attribute("data-engine", "server"),
+                           expect(page.locator("#ai-engine-text")).to_have_text("AI: scripted-test-stub")))
             page.route("**/api/transcribe", lambda route: route.fulfill(status=502, content_type="application/json",
                        body='{"error": "OpenAI rate limit or quota reached."}'))
             n_spoken = len(spoken(page))

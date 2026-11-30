@@ -6,6 +6,8 @@ whose numbers are checked against the clause (a summary that changes a number fa
 """
 from __future__ import annotations
 
+import re
+
 from typing import Optional
 
 from pydantic import BaseModel
@@ -38,13 +40,17 @@ cover-page details, a certificate or an acknowledgement, say in one short senten
 Return items in the same order, one per clause, using the clause id exactly as labelled."""
 
 
-def _ai_plain(doc: IngestedDocument, provider, lang: str) -> dict[str, list[str]]:
+def _ai_plain(doc: IngestedDocument, provider, lang: str, role: Optional[str] = None) -> dict[str, list[str]]:
     from app import i18n
     out: dict[str, list[str]] = {}
+    who = ""
+    if role:
+        from app.analysis.personalise import role_name
+        who = f"\nThe reader is {role_name(role)}: explain each clause from their side (what they must do, could lose, or gain)."
     parts = [c for c in doc.clauses if c.text and c.clause_id != "signatures"]
     for i in range(0, len(parts), 18):
         batch = parts[i:i + 18]
-        raw = provider.complete_json(f"{WALK_PROMPT}\n{i18n.language_line(lang)}",
+        raw = provider.complete_json(f"{WALK_PROMPT}{who}\n{i18n.language_line(lang)}",
                                      clauses_context(batch), strict_schema(_PlainBatch), "plain_clauses")
         for item in _PlainBatch.model_validate(raw).items:
             c = doc.clause(item.clause)
@@ -55,6 +61,18 @@ def _ai_plain(doc: IngestedDocument, provider, lang: str) -> dict[str, list[str]
     return out
 
 
+_WEIGHT = re.compile(r"(?:Rs\.?|₹|INR)\s?\d|\d+\s*%|\b\d+\s*(?:days?|months?|years?|weeks?)\b|\b(must|shall|will|may not|shall not|"
+                     r"forfeit|penalt|interest|refund|terminat|notice|deposit|liable|not|only|unless|except|without)\b", re.I)
+
+
+def key_lines(sentences: list[str], keep: int = 2) -> list[str]:
+    """The sentences that carry the clause (amounts, periods, duties, exceptions), in their order."""
+    if len(sentences) <= keep:
+        return sentences
+    ranked = sorted(range(len(sentences)), key=lambda i: (-len(_WEIGHT.findall(sentences[i])), i))[:keep]
+    return [sentences[i] for i in sorted(ranked)]
+
+
 def build_document(doc: IngestedDocument, lang: str, provider=None) -> Briefing:
     """Reports, plans, letters: every section in order with its key points and every table row."""
     from app import i18n
@@ -63,7 +81,9 @@ def build_document(doc: IngestedDocument, lang: str, provider=None) -> Briefing:
     if provider is not None:
         try:
             plain = _ai_plain(doc, provider, lang)
-        except Exception:
+        except Exception as e:  # the plain-words pass is a bonus: fall back to the document's sentences, but say why
+            import logging
+            logging.getLogger("saysure").warning("walkthrough AI pass failed: %s", e)
             plain = {}
     segs: list[Segment] = []
     done: set = set()
@@ -101,8 +121,10 @@ def build(doc: IngestedDocument, analysis, lang: str = "en", role: Optional[str]
     plain: dict[str, list[str]] = {}
     if provider is not None:
         try:
-            plain = _ai_plain(doc, provider, lang)
-        except Exception:  # AI failed: the plain-wording version still covers everything
+            plain = _ai_plain(doc, provider, lang, role)
+        except Exception as e:  # AI failed: the plain-wording version still covers everything
+            import logging
+            logging.getLogger("saysure").warning("walkthrough AI pass failed: %s", e)
             plain = {}
     flags = {f.clause: f for f in (analysis.flags if analysis else [])}
     segs: list[Segment] = []
@@ -115,7 +137,7 @@ def build(doc: IngestedDocument, analysis, lang: str = "en", role: Optional[str]
             heading = f"{heading}: {c.title.title() if c.title.isupper() else c.title}"
         if not c.text:  # a heading with its parts below it
             continue
-        lines = plain.get(c.clause_id) or [simplify(s, role) for s in split_sentences(c.text) if not is_noise(s)]
+        lines = plain.get(c.clause_id) or [simplify(s, role) for s in key_lines([x for x in split_sentences(c.text) if not is_noise(x)])]
         if not lines:  # only file properties or certificate text: nothing to explain
             continue
         n_clauses += 1

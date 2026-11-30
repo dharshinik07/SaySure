@@ -71,6 +71,11 @@ RATE_RETRY_DELAYS = (2.0, 4.0)
 RATE_MAX_WAIT_S = 6.0
 
 
+def _llm_sleep(seconds: float) -> None:
+    import app.llm as llm
+    llm._sleep(seconds)
+
+
 def with_rate_retry(fn, *args):
     """Call fn; on a rate limit, wait briefly (backoff, or the service's own Retry-After if short) and retry."""
     waited = 0.0
@@ -78,8 +83,8 @@ def with_rate_retry(fn, *args):
         try:
             return fn(*args)
         except ProviderError as e:
-            if getattr(e, "kind", "") != "rate" or attempt == len(RATE_RETRY_DELAYS):
-                raise
+            if getattr(e, "kind", "") != "rate" or attempt == len(RATE_RETRY_DELAYS) or getattr(e, "retried", False):
+                raise  # not a rate limit, out of retries, or Failover already waited and retried
             delay = RATE_RETRY_DELAYS[attempt]
             hint = getattr(e, "retry_after", None)
             if hint is not None:
@@ -87,7 +92,7 @@ def with_rate_retry(fn, *args):
             if waited + delay > RATE_MAX_WAIT_S:
                 raise
             log.info("rate-limited (%s); retrying in %.1f s", e, delay)
-            time.sleep(delay)
+            _llm_sleep(delay)
             waited += delay
 
 
@@ -139,12 +144,15 @@ def capabilities() -> dict:
     browser for the rest instead of calling a server route that is bound to fail."""
     p = get_provider()
     if p is None:
-        return {"asr": False, "tts": False, "vision": False, "chat": False, "asr_engine": None, "asr_retry_s": 0}
+        return {"asr": False, "tts": False, "vision": False, "chat": False, "chat_engine": None, "chat_retry_s": 0,
+                "asr_engine": None, "asr_retry_s": 0}
     if hasattr(p, "available"):
         return {"asr": p.available("asr"), "tts": p.available("tts"), "vision": p.has("vision"),
-                "chat": p.available(None), "asr_engine": p.asr_engine(), "asr_retry_s": p.retry_in("asr")}
+                "chat": p.available(None), "chat_engine": p.chat_engine(), "chat_retry_s": p.retry_in(None),
+                "asr_engine": p.asr_engine(), "asr_retry_s": p.retry_in("asr")}
     # a single full provider (tests)
-    return {"asr": True, "tts": True, "vision": True, "chat": True, "asr_engine": getattr(p, "name", "AI"), "asr_retry_s": 0}
+    return {"asr": True, "tts": True, "vision": True, "chat": True, "chat_engine": getattr(p, "name", "AI"), "chat_retry_s": 0,
+            "asr_engine": getattr(p, "name", "AI"), "asr_retry_s": 0}
 
 
 # --- Routes -------------------------------------------------------------------
@@ -567,7 +575,9 @@ async def tts(request: Request):
     try:
         audio, mime = await run_in_threadpool(provider.speak, text, bool(body.get("slow")))
     except ProviderError as e:
-        return error(502, str(e))
+        log.warning("tts failed (%s): %s", getattr(e, "kind", "error"), e)
+        # 503: the browser's own voice reads it (in the user's language), no error is shown
+        return JSONResponse({"error": str(e), "fallback": "browser"}, status_code=503)
     return Response(audio, media_type=mime, headers={"Cache-Control": "no-store"})
 
 

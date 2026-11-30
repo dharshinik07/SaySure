@@ -163,6 +163,9 @@ _LOWER_FIRST = {"the", "you", "your", "if", "there", "it", "this", "either", "a"
                 "money", "these", "those", "its", "their", "his", "her", "our", "one", "every", "where", "while"}
 
 
+MAX_LINES = {"risks": 5, "obligations": 4, "dates": 4, "explain": 4, "overview": 7, "money": 6, "period": 4, "section": 3}
+
+
 def understood_answer(question: str, doc: IngestedDocument, analysis: Optional[Analysis], lang: str = "en",
                       role: Optional[str] = None) -> Optional[AnswerResult]:
     """An answer that understands the question type (see understand.py), or None."""
@@ -177,6 +180,9 @@ def understood_answer(question: str, doc: IngestedDocument, analysis: Optional[A
     sentences = [CitedSentence(text=understand.tr(l.text, lang), clause=l.clause.clause_id, page=l.clause.page_start,
                                citation=l.clause.citation, clause_title=l.clause.title, label=l.clause.label,
                                calculation=l.calculation) for l in cited]
+    # Answer the question, not the document: a few focused lines (the screen keeps every source a tap away)
+    cap = MAX_LINES.get(u.intent, 3)
+    sentences = sentences[:cap]
     lead = understand.tr(u.lead, lang)
     if u.brief:  # "only the date", "in one sentence": say just that; the cited line is on screen
         sentences = sentences[:1]
