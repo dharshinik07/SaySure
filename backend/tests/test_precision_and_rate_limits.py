@@ -253,7 +253,7 @@ def test_failover_rests_a_rate_limited_service_only_as_long_as_asked(server):
     f = Failover([_svc(server)])
     with pytest.raises(ProviderError):
         f.complete_json("s", "u", SCHEMA, "x")
-    assert 1 < f.rest_until["gemini"] - time.time() <= 3.5        # not the 10-minute quota rest
+    assert 1 < f.rest_until["gemini:chat"] - time.time() <= 3.5        # not the 10-minute quota rest
     Fake.script = [(200, {"choices": [{"message": {"content": '{"a": "ok"}'}}]}, {})]
     f.rest_until.clear()
     assert f.complete_json("s", "u", SCHEMA, "x") == {"a": "ok"} and f.available()

@@ -95,7 +95,7 @@ def test_chat_fails_over_through_all_five_without_waiting(server, _no_rate_limit
     assert [n for n, _ in Fake.seen] == ["openai", "gemini", "groq", "openrouter", "ollama"]
     assert _no_rate_limit_waits == []             # another service was free: no waiting on Gemini's limit
     assert f.active == "ollama" and f.chat_engine() == "Ollama (local)"
-    assert set(f.rest_until) == {"openai", "gemini", "groq", "openrouter"}
+    assert set(f.rest_until) == {"openai", "gemini:chat", "groq", "openrouter"}   # a rate limit rests only chat
 
 
 def test_vision_skips_services_that_cannot_see(server):
@@ -121,11 +121,11 @@ def test_every_key_builds_the_right_capabilities(monkeypatch):
         monkeypatch.setenv(k, v)
     monkeypatch.delenv("PROVIDER_ORDER", raising=False)
     status = {s["name"]: s for s in Failover(build_providers()).status()}
-    assert list(status) == ["openai", "gemini", "groq", "openrouter", "ollama"]
-    assert [n for n, s in status.items() if s["speech_to_text"]] == ["openai", "gemini", "groq"]
+    assert list(status) == ["groq", "gemini", "openai", "openrouter", "ollama"]
+    assert [n for n, s in status.items() if s["speech_to_text"]] == ["groq", "gemini", "openai"]
     f = Failover(build_providers())
-    assert [p.name for p in f._capable("vision")] == ["openai", "gemini", "ollama"]
-    assert [p.name for p in f._capable("asr")] == ["openai", "groq", "gemini"]
+    assert [p.name for p in f._capable("vision")] == ["gemini", "openai", "ollama"]
+    assert [p.name for p in f._capable("asr")] == ["groq", "openai", "gemini"]   # Whisper services before listening
     assert [p.name for p in f._capable("tts")] == ["openai"]
 
 

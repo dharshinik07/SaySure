@@ -157,6 +157,8 @@ class OpenAICompatible:
                                                     f"{int(wait) if wait else 'a few'} s.")
                 else:
                     err = _error(self.name, "quota", f"{self.label} rate limit or quota reached.")
+                    if re.search(r"insufficient_quota|credit_balance|no credits|billing", low):
+                        wait = 3600.0   # an account with no credit stays that way: don't pay 2 s every 10 minutes
                 err.retry_after = wait
                 raise err from e
             if e.code == 404 or ("model" in low and ("not found" in low or "does not exist" in low or "decommission" in low)):
@@ -178,11 +180,11 @@ class OpenAICompatible:
 
     def _skippable(self, e: ProviderError) -> bool:
         """A failure of this model, not of the service: gone, overloaded, or hanging. Try its sibling.
-        On Gemini, request limits and quotas are counted per model too (seen live 30 Nov 2026: one model at its
+        On Gemini and Groq, request limits and quotas are counted per model too (seen live 30 Nov 2026: one model at its
         limit while the others answered), so a limit there also moves to the next model."""
         kind = getattr(e, "kind", "")
-        if kind in ("rate", "quota") and self.name == "gemini":
-            return True
+        if kind in ("rate", "quota") and self.name in ("gemini", "groq"):
+            return True   # Groq too: "Rate limit reached for model `openai/gpt-oss-120b` ... tokens per minute"
         return kind in ("model", "server") or (kind == "network" and "timed out" in str(e))
 
     def _set_aside(self, model: str, e: ProviderError) -> None:

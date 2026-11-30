@@ -119,7 +119,9 @@ def test_configuration_from_environment(monkeypatch):
     monkeypatch.setenv("GROQ_API_KEY", "q")
     monkeypatch.setenv("OPENAI_API_KEY", "o")
     names = [p.name for p in build_providers()]
-    assert names == ["openai", "gemini", "groq"]
+    assert names == ["groq", "gemini", "openai"]          # default: the free services first
+    monkeypatch.setenv("PROVIDER_ORDER", "openai,gemini")
+    assert [p.name for p in build_providers()] == ["openai", "gemini", "groq"]   # a chosen order wins
     monkeypatch.setenv("PROVIDER_ORDER", "groq,gemini")
     ps = build_providers()
     assert [p.name for p in ps] == ["groq", "gemini", "openai"]
@@ -266,3 +268,51 @@ def test_requests_carry_a_real_user_agent_and_a_firewall_block_is_not_a_bad_key(
     with pytest.raises(ProviderError) as ei:
         svc(server, "cf").complete_json("s", "q", SCHEMA, "x")
     assert ei.value.kind == "network" and "rejected the API key" not in str(ei.value)
+
+
+def test_default_order_puts_the_free_services_first(monkeypatch):
+    for k, v in {"OPENAI_API_KEY": "o", "GEMINI_API_KEY": "g", "GROQ_API_KEY": "q", "PROVIDER_ORDER": ""}.items():
+        monkeypatch.setenv(k, v)
+    assert [p.name for p in build_providers()] == ["groq", "gemini", "openai"]
+    f = Failover(build_providers())
+    assert f.asr_engine() == "Groq Whisper" and f.has("tts")   # voice still goes to the service that has it
+
+
+def test_an_account_with_no_credit_rests_for_an_hour(server):
+    """Live: 'You have no credits remaining' (credit_balance_exhausted) cost 2 s on every request every 10 minutes."""
+    import time as _t
+    Fake.script = {"nc": [(429, {"error": {"message": "You have no credits remaining.", "type": "insufficient_quota",
+                                           "code": "credit_balance_exhausted"}})],
+                   "ok": [(200, chat('{"answer": "fine"}'))]}
+    f = Failover([svc(server, "nc"), svc(server, "ok")])
+    assert f.complete_json("s", "q", SCHEMA, "x") == {"answer": "fine"}
+    assert f.rest_until["nc"] - _t.time() > 3000
+
+
+def test_tamil_answer_with_hindi_letters_is_asked_again():
+    from app.qa.answer import wrong_script
+    assert wrong_script("பிரிவு 6.2 படி, லாக்-इन காலம் 6 மாதங்கள்.", "ta")
+    assert not wrong_script("பிரிவு 6.2 படி, lock-in காலம் 6 மாதங்கள்.", "ta")
+    assert wrong_script("धारा 3 के अनुसार, किराया வாடகை है", "hi") and not wrong_script("Rent is due.", "en")
+
+
+def test_groq_chat_limit_does_not_stop_its_whisper(server):
+    """Live: Groq's chat hit its tokens-per-minute limit, Failover rested all of Groq, and voice went to Gemini."""
+    Fake.script = {"gq": [(429, {"error": {"message": "Rate limit reached for model `big` on tokens per minute (TPM)",
+                                           "type": "tokens"}})]}
+    g = svc(server, "gq", models=["big"], asr_model="whisper-large-v3-turbo")
+    other = svc(server, "ok2")
+    Fake.script["ok2"] = [(200, chat('{"answer": "from the other"}'))]
+    f = Failover([g, other])
+    assert f.complete_json("s", "q", SCHEMA, "x") == {"answer": "from the other"}
+    assert "gq:chat" in f.rest_until and "gq" not in f.rest_until
+    assert f.available("asr") and f.asr_engine() == "gq Whisper"
+
+
+def test_groq_limit_on_one_model_moves_to_its_sibling(server):
+    Fake.seen = []
+    Fake.script = {"groq": [(429, {"error": {"message": "Rate limit reached for model `openai/gpt-oss-120b`", "type": "tokens"}}),
+                            (200, chat('{"answer": "from llama"}'))]}
+    p = svc(server, "groq", models=["openai/gpt-oss-120b", "llama-3.3-70b-versatile"])
+    assert p.complete_json("s", "q", SCHEMA, "x") == {"answer": "from llama"}
+    assert [r["model"] for _, _, r in Fake.seen] == ["openai/gpt-oss-120b", "llama-3.3-70b-versatile"]

@@ -7,6 +7,9 @@ Any of these can be configured in .env; they are tried in PROVIDER_ORDER:
   GROQ_API_KEY        Groq (free tier; chat and Whisper speech-to-text)
   OPENROUTER_API_KEY  OpenRouter (set OPENROUTER_MODEL)
   OLLAMA_MODEL        a local Ollama model (no key, runs offline)
+Default order (checked live, 30 Nov 2026): Groq first (about 1 s, generous free limits), then Gemini (its free tier
+allows only ~20 requests a day on the larger model), then OpenAI. Speech-to-text, voice and photo reading always go to
+a service that can do them, whatever the order.
 If one runs out of quota, rejects the key or is down, the next one answers and the first is rested
 for a while. Each capability (speech-to-text, voice, image reading) goes to a service that has it.
 """
@@ -86,7 +89,7 @@ def build_providers(only: Optional[str] = None) -> list:
             "ollama", _env("OLLAMA_BASE_URL", "http://localhost:11434/v1"), "",
             _models("OLLAMA_MODEL", []), _models("OLLAMA_SMALL_MODEL", []), json_schema=True, label="Ollama (local)",
             vision=_env("OLLAMA_VISION", "0") == "1")  # e.g. llama3.2-vision, llava
-    order = [x.strip() for x in _env("PROVIDER_ORDER", "openai,gemini,groq,openrouter,ollama").split(",")]
+    order = [x.strip() for x in _env("PROVIDER_ORDER", "groq,gemini,openai,openrouter,ollama").split(",")]
     out = [found[n] for n in order if n in found] + [p for n, p in found.items() if n not in order]
     return [p for p in out if only is None or p.name == only]
 
@@ -120,9 +123,17 @@ class Failover:
             ps.sort(key=lambda p: 0 if getattr(p, "asr_model", None) else 1)
         return ps
 
+    @staticmethod
+    def _lane(name: str, cap: Optional[str]) -> str:
+        """A per-minute limit is per kind of request: Groq's chat limit does not stop its Whisper (seen live)."""
+        return f"{name}:{cap or 'chat'}"
+
+    def _until(self, p, cap: Optional[str]) -> float:
+        return max(self.rest_until.get(p.name, 0), self.rest_until.get(self._lane(p.name, cap), 0))
+
     def _ready(self, cap: Optional[str] = None) -> list:
         now = time.time()
-        return [p for p in self._capable(cap) if self.rest_until.get(p.name, 0) <= now]
+        return [p for p in self._capable(cap) if self._until(p, cap) <= now]
 
     def has(self, cap: str) -> bool:
         """Configured at all (whether or not it is resting right now)."""
@@ -137,7 +148,7 @@ class Failover:
         capable = self._capable(cap)
         if not capable or self._ready(cap):
             return 0
-        return max(0, int(min(self.rest_until.get(p.name, 0) for p in capable) - time.time()) + 1)
+        return max(0, int(min(self._until(p, cap) for p in capable) - time.time()) + 1)
 
     def chat_engine(self) -> Optional[str]:
         """The service that answers now: the last one that worked if it is still free, else the first free one."""
@@ -160,13 +171,13 @@ class Failover:
                 raise e
             if cap in ("asr", "tts"):
                 # Speech must be quick: don't hammer a service that just failed; the browser takes over.
-                p = min(waiting, key=lambda p: self.rest_until.get(p.name, 0))
+                p = min(waiting, key=lambda p: self._until(p, cap))
                 e = ProviderError(f"{p.label} is resting for {self.retry_in(cap)} s after: "
                                   f"{self.last_error.get(p.name, 'an error')}")
                 e.kind = "resting"
                 raise e
-            soonest = min(waiting, key=lambda p: self.rest_until.get(p.name, 0))
-            left = self.rest_until.get(soonest.name, 0) - time.time()
+            soonest = min(waiting, key=lambda p: self._until(p, cap))
+            left = self._until(soonest, cap) - time.time()
             if 0 < left <= RATE_RETRY_DELAYS[-1]:   # a short rest (a per-minute limit): wait it out
                 _sleep(left)
             ready = [soonest]  # all resting: try the soonest
@@ -180,6 +191,7 @@ class Failover:
                     out = getattr(p, method)(*args, **kwargs)
                     self.active = p.name
                     self.rest_until.pop(p.name, None)
+                    self.rest_until.pop(self._lane(p.name, cap), None)
                     return out
                 except ProviderError as e:
                     # Rate-limited and nobody else can take it: wait briefly and try the same service again.
@@ -207,7 +219,8 @@ class Failover:
             elif wait:
                 rest = max(rest, min(wait, 3600))
             if rest:
-                self.rest_until[p.name] = time.time() + rest
+                key = self._lane(p.name, cap) if kind == "rate" else p.name
+                self.rest_until[key] = max(self.rest_until.get(key, 0), time.time() + rest)
             log.warning("AI service %s failed on %s (%s): %s", p.name, method, kind, e)
             # Report the failure that will clear soonest: "Gemini is overloaded" says more about when AI is
             # back than "Groq rejected the key" from a service that was never going to answer.
@@ -242,7 +255,7 @@ class Failover:
         now = time.time()
         return [{"name": p.name, "label": p.label, "models": p._models[:1], "speech_to_text": self._can(p, "asr"),
                  "voice": bool(p.tts_model), "reads_images": p.vision,
-                 "resting_for_s": max(0, int(self.rest_until.get(p.name, 0) - now)),
+                 "resting_for_s": max(0, int(self._until(p, None) - now)),
                  "last_error": self.last_error.get(p.name)} for p in self.providers]
 
 

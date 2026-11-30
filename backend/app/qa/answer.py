@@ -110,7 +110,8 @@ _LOWER_OK = {"the", "you", "your", "if", "there", "it", "this", "either", "a", "
              "both", "each", "all", "no", "only", "interest", "prepayment", "work", "money", "they",
              # seen live from Gemini: "According to clause 6.2, Four months is inside..."
              "since", "because", "after", "before", "when", "during", "within", "unless", "until", "once",
-             "these", "those", "its", "their", "every", "most", "some", "late", "early", "notice", "yes"}
+             "these", "those", "its", "their", "every", "most", "some", "late", "early", "notice", "yes",
+             "that", "so", "and", "but", "then", "here", "which", "what", "how", "leaving", "paying"}
 _NUMBER_WORDS = {"one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve",
                  "half", "twenty", "thirty", "forty", "fifty", "hundred"}
 
@@ -193,6 +194,16 @@ def role_note(role: Optional[str], analysis: Optional[Analysis], doc: IngestedDo
     return ROLE_NOTE.format(role=role_name(role).upper(), risks="\n".join(risks) or "- none flagged")
 
 
+_SCRIPTS = {"ta": re.compile(r"[ऀ-ॿ]"),   # Devanagari inside a Tamil answer
+            "hi": re.compile(r"[஀-௿]")}   # Tamil inside a Hindi answer
+
+
+def wrong_script(text: str, lang: str) -> bool:
+    """Seen live (Gemini, Tamil): 'லாக்-इन' - Hindi letters inside a Tamil sentence. Such a claim is asked again."""
+    pat = _SCRIPTS.get((lang or "en")[:2])
+    return bool(pat and pat.search(text))
+
+
 def _grounded_fallback(question: str, doc: IngestedDocument, index: ClauseIndex, analysis: Optional[Analysis],
                        lang: str, role: Optional[str], need_intent: bool) -> Optional["AnswerResult"]:
     """The document's own sentences for this question, when the model's answer could not be used.
@@ -245,7 +256,11 @@ def answer_question(question: str, doc: IngestedDocument, index: ClauseIndex,
         log.info("not found: %r (relevant clauses %s)", question[:120], ids)
         return AnswerResult(**base, not_found=True, spoken=not_found_text(doc, lang))
 
+    mixed = [c for c in out.claims if wrong_script(c.text, lang)]
+    out.claims = [c for c in out.claims if not wrong_script(c.text, lang)]
     kept, report = verify_claims(out.claims, doc.clauses, provider, mask(question))
+    report += [{"claim": c.text, "clause": c.source_clause, "supported": False,
+                "reason": "letters from another language's script; write it in the user's language"} for c in mixed]
     if not kept:
         # One careful retry: closer to the clause's own words, numbers copied exactly.
         reasons = "\n".join(f"- \"{r['claim'][:140]}\" (clause {r['clause']}): {r['reason']}" for r in report)
