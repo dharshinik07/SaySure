@@ -247,7 +247,7 @@ Settings: `LOG_LEVEL`, `TRUST_PROXY` (use `X-Forwarded-For` for rate limits; def
 ```bash
 cd backend
 pip install -r requirements-dev.txt && playwright install chromium
-pytest                              # 343 unit + API tests (3 OCR tests skip without Tesseract)
+pytest                              # 349 unit + API tests (3 OCR tests skip without Tesseract)
 python -m tests.e2e.run_e2e         # 103 browser checks through the running app (both modes)
 python scripts/deck_shots.py --url http://127.0.0.1:8000   # retake deck screenshots + reprint the deck PDF
 python scripts/eval_extraction.py   # risk-flag / extraction evaluation vs. gold labels
@@ -324,8 +324,10 @@ question  -> mishearing fixes -> navigation command? -> BM25 retrieval over clau
   Python's default User-Agent with "403 error code: 1010", which looked like a bad key): chat ~1 s, Whisper transcribed a
   spoken English question exactly in 2.5 s. **Tesseract on Windows**: all OCR tests pass; one-pass reading made a 3-page
   scan 3x faster. **Live deploy:** https://saysure.onrender.com (Docker on Render's free tier, Gemini, Tesseract with
-  English/Tamil/Hindi): briefing in ~13 s, answers in 1–4 s, scans read correctly. **Not checked live:** OpenAI chat and
-  voice (the key is valid but the account has no credit), Tamil and Hindi speech from a native speaker.
+  English/Tamil/Hindi): briefing in ~13 s, answers in 1–4 s, scans read correctly. With all three keys, Groq answers first (2–6 s; its free tier allows ~8,000 tokens a minute
+  per model, so a limited model hands over to its sibling, then to Gemini) and Groq Whisper listens.
+  **Not checked live:** OpenAI chat and voice (the key is valid but the account has no credit), Tamil and Hindi speech
+  from a native speaker. On Render's free CPU, Tesseract needs ~30 s a page (3-page scan 91 s, phone photo 34 s).
 - **Basic mode understands common question types** (for agreements: money, periods, dates, leaving early, can/must,
   what-if, risks; for any document: summary, main point, a section's topic, next steps; for both: explain a
   clause or section, word meanings). It explains by selecting and simplifying the document's own sentences; it

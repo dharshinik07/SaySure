@@ -166,13 +166,25 @@ def say_parts(sentences: list[CitedSentence], doc: IngestedDocument, lang: str =
     for s in sentences:
         text = s.text
         if s.clause != last:
-            first = text.split(" ", 1)[0].lower().strip(",")
-            if first in _LOWER_OK or first in _NUMBER_WORDS or (first.endswith("ing") and len(first) > 4):
+            if _starts_with_common_word(text, doc):
                 text = text[0].lower() + text[1:]
             text = f"According to {_spoken_ref(doc.clause(s.clause))}, {text}"
         parts.append(text)
         last = s.clause
     return parts
+
+
+def _starts_with_common_word(text: str, doc: IngestedDocument) -> bool:
+    """After "According to clause 3," the sentence goes on in lower case - unless its first word is a name, an
+    acronym or a defined term ("Tenant", "Owner", "EMI"): words the document itself capitalises mid-sentence."""
+    word = text.split(" ", 1)[0].strip(",.;:")
+    low = word.lower()
+    if low in _LOWER_OK or low in _NUMBER_WORDS or (low.endswith("ing") and len(low) > 4):
+        return True
+    if not word[:1].isupper() or not word[1:].islower():
+        return False   # "EMI", "Rs.", "iPhone", digits: leave alone
+    body = " ".join(f"{c.title or ''} {c.text}" for c in doc.clauses)
+    return not re.search(r"[a-z,;(]\s+" + re.escape(word) + r"\b", body)
 
 
 def needs_escalation(clause_ids: list[str], analysis: Optional[Analysis]) -> bool:

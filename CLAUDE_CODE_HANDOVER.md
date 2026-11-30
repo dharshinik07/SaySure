@@ -753,3 +753,12 @@ example restored before any commit.
 - Tesseract installed at C:\Program Files\Tesseract-OCR (eng only); OCR reads in one pass, OSD only when needed.
 - The local project folder was wiped while the user freed disk space (17:23); restored by cloning from GitHub.
   The local `.env` was lost with it: the user must recreate it (never commit it).
+
+### 10.4 All three keys live (30 Nov 2026, 18:20-19:00 IST)
+- OpenAI: "You have no credits remaining" (billing). Gemini free tier: ~20 requests/day on gemini-3.8-flash, 15/min on
+  lite models. Groq free tier: 8,000 tokens/min per model (an answer sends ~4,000).
+- Default order now Groq -> Gemini -> OpenAI; per-model limits on Gemini and Groq hand over to sibling models; a rate
+  limit rests only that kind of request (`Failover._lane`), so Groq Whisper keeps listening when Groq chat is limited.
+- Casing after "According to clause X," keeps only words the document capitalises mid-sentence.
+- Render's free CPU: Tesseract ~30 s/page. Option for the owner: OCR_ENGINE=openai on Render uses the vision AI
+  (Gemini, ~3 s/page) but sends the image unmasked (the app warns when it does).

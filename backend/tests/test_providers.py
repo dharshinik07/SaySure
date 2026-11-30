@@ -316,3 +316,16 @@ def test_groq_limit_on_one_model_moves_to_its_sibling(server):
     p = svc(server, "groq", models=["openai/gpt-oss-120b", "llama-3.3-70b-versatile"])
     assert p.complete_json("s", "q", SCHEMA, "x") == {"answer": "from llama"}
     assert [r["model"] for _, _, r in Fake.seen] == ["openai/gpt-oss-120b", "llama-3.3-70b-versatile"]
+
+
+def test_sentence_after_the_clause_name_keeps_names_and_defined_terms_only():
+    from pathlib import Path
+    from app.ingest.pipeline import ingest
+    from app.qa.answer import CitedSentence, say_parts
+    root = Path(__file__).resolve().parents[2] / "frontend" / "samples"
+    rep = ingest("project_report.pdf", (root / "project_report.pdf").read_bytes())
+    rent = ingest("rental_agreement.pdf", (root / "rental_agreement.pdf").read_bytes())
+    cs = lambda t, c: CitedSentence(text=t, clause=c, page=1, citation="x")  # noqa: E731
+    assert ", sensors send readings" in say_parts([cs("Sensors send readings every 10 minutes.", "3")], rep)[0]   # live
+    assert ", Tenant must pay" in say_parts([cs("Tenant must pay rent.", "3.1")], rent)[0]   # defined term stays
+    assert ", EMI is" in say_parts([cs("EMI is due monthly.", "3.1")], rent)[0]
