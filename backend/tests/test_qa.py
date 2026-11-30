@@ -162,7 +162,7 @@ def test_api_upload_without_ai_uses_basic_mode(client, monkeypatch):
     assert any(c["clause_id"] == "6.3" for c in d["clauses"])
     assert any(f["clause"] == "6.3" and f["severity"] == "red" for f in d["analysis"]["flags"])
     a = client.post(f"/api/sessions/{d['session_id']}/analyze").json()
-    assert a["mode"] == "basic" and "Gemini or Groq key" in a["notice"]
+    assert a["mode"] == "basic" and "free AI key" in a["notice"]
     pay = next(s for s in a["briefing"]["sections"] if s["key"] == "pay")
     assert pay["sentences"][0]["citation"] == "Clause 3.1, page 1"
     assert "Rs. 12,500" in a["briefing"]["display_numbers"]

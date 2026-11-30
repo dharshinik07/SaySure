@@ -18,8 +18,7 @@ from app.qa.answer import (not_found_text, OCR_NOTE, AnswerResult, CitedSentence
 from app.qa.briefing import CLOSING, Briefing, BriefingSection, build_segments, risks_sentence
 from app.qa.retrieve import ClauseIndex, tokens
 
-BASIC_NOTE = ("Basic mode: answers are worked out from the document's own words, without AI. Tap a source to see "
-              "the exact text. Connect a free Gemini or Groq key for fuller explanations.")
+BASIC_NOTE = "Basic mode: answers use the document's own words. Add a free AI key for fuller explanations."
 
 TYPE_NAMES = {
     DocumentType.rental: "a rental agreement", DocumentType.employment: "an employment or internship offer",

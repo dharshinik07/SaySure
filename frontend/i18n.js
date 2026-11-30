@@ -44,6 +44,30 @@
     "Type or paste a link first.": ["முதலில் ஒரு இணைப்பைத் தட்டச்சு செய்யுங்கள் அல்லது ஒட்டுங்கள்.", "पहले एक लिंक लिखें या चिपकाएँ।"],
     "Use a link that starts with http:// or https://.": ["http:// அல்லது https:// என்று தொடங்கும் இணைப்பைப் பயன்படுத்துங்கள்.", "http:// या https:// से शुरू होने वाला लिंक दें।"],
     "SaySure reads PDFs and photos (JPG, PNG). For text, use Paste text.": ["SaySure PDF-களையும் புகைப்படங்களையும் (JPG, PNG) படிக்கும். உரைக்கு 'Paste text' பயன்படுத்துங்கள்.", "SaySure PDF और फ़ोटो (JPG, PNG) पढ़ता है। टेक्स्ट के लिए 'Paste text' इस्तेमाल करें।"],
+    "Upload any agreement or document. SaySure explains it out loud in English, தமிழ் or हिन्दी, answers your questions, and shows the line behind every answer.":
+      ["எந்த ஒப்பந்தத்தையும் ஆவணத்தையும் பதிவேற்றுங்கள். SaySure அதை எளிய சொற்களில் சத்தமாக விளக்கி, உங்கள் கேள்விகளுக்குப் பதில் சொல்லி, ஒவ்வொரு பதிலின் பின்னாலுள்ள வரியையும் காட்டும்.", "कोई भी अनुबंध या दस्तावेज़ अपलोड करें। SaySure उसे आसान शब्दों में बोलकर समझाता है, आपके सवालों का जवाब देता है, और हर जवाब के पीछे की लाइन दिखाता है।"],
+    "The image goes to the AI as it is, names and numbers included. Leave it off to read it privately here.":
+      ["படம் பெயர்கள், எண்களுடன் அப்படியே AI-க்குச் செல்லும். இங்கேயே தனிப்பட்ட முறையில் படிக்க இதை அணைத்தே வையுங்கள்.", "तस्वीर नाम और नंबरों समेत जैसी है वैसी AI को जाती है। यहीं निजी तौर पर पढ़ने के लिए इसे बंद रखें।"],
+    "SaySure explains; it is not legal advice. For anything serious, talk to a lawyer first. These free government services can help:":
+      ["SaySure விளக்கும்; இது சட்ட ஆலோசனை அல்ல. முக்கியமான எதற்கும் முதலில் வழக்கறிஞரிடம் பேசுங்கள். இந்த இலவச அரசு சேவைகள் உதவும்:", "SaySure समझाता है; यह कानूनी सलाह नहीं है। किसी भी गंभीर बात के लिए पहले वकील से बात करें। ये मुफ़्त सरकारी सेवाएँ मदद कर सकती हैं:"],
+    "Without a key, SaySure uses the document's own words. A free key lets it explain in its own words and answer anything, still citing every line and checking every number.":
+      ["சாவி இல்லாமல், SaySure ஆவணத்தின் சொற்களையே பயன்படுத்தும். இலவச சாவி இருந்தால் சொந்த சொற்களில் விளக்கி எதற்கும் பதில் சொல்லும்; ஒவ்வொரு வரியையும் மேற்கோள் காட்டி, ஒவ்வொரு எண்ணையும் சரிபார்க்கும்.", "बिना की के SaySure दस्तावेज़ के अपने शब्दों का इस्तेमाल करता है। मुफ़्त की से वह अपने शब्दों में समझाता है और हर सवाल का जवाब देता है, फिर भी हर लाइन का हवाला देता है और हर संख्या जाँचता है।"],
+    "For a call with a landlord, employer or lender. SaySure writes down what was said, with times, and picks out the promises. Tell everyone first: secret recording is unfair and can be illegal.":
+      ["வீட்டு உரிமையாளர், வேலை தருபவர் அல்லது கடன் தருபவருடனான அழைப்புக்கு. சொல்லப்பட்டதை நேரத்துடன் எழுதி, வாக்குறுதிகளைத் தனியாகக் காட்டும். முதலில் எல்லோரிடமும் சொல்லுங்கள்: ரகசியப் பதிவு நியாயமற்றது, சட்டவிரோதமாகவும் இருக்கலாம்.", "मकान-मालिक, नियोक्ता या कर्ज़ देने वाले से बातचीत के लिए। SaySure कही गई बातें समय के साथ लिखता है और वादे अलग से बताता है। पहले सबको बताएँ: छिपकर रिकॉर्ड करना गलत है और गैरकानूनी भी हो सकता है।"],
+    "Choose the old or new version. SaySure tells you what changed, clause by clause.":
+      ["பழைய அல்லது புதிய பதிப்பைத் தேர்ந்தெடுங்கள். என்ன மாறியது என்பதைப் பிரிவு வாரியாக SaySure சொல்லும்.", "पुराना या नया संस्करण चुनें। SaySure धारा-दर-धारा बताएगा कि क्या बदला।"],
+    "Only this summary is shared: not the document, and no names or ID numbers.":
+      ["இந்தச் சுருக்கம் மட்டுமே பகிரப்படும்: ஆவணமோ, பெயர்களோ, அடையாள எண்களோ அல்ல.", "सिर्फ़ यह सारांश साझा होगा: दस्तावेज़ नहीं, और कोई नाम या पहचान नंबर नहीं।"],
+    "Deleted when you end the session":
+      ["அமர்வை முடித்ததும் நீக்கப்படும்", "सत्र खत्म करते ही हटा दिया जाता है"],
+    "Phone, PAN and Aadhaar hidden from the AI":
+      ["போன், PAN, ஆதார் எண்கள் AI-க்குக் காட்டப்படாது", "फ़ोन, PAN और आधार AI से छिपे रहते हैं"],
+    "Explains, never legal advice":
+      ["விளக்கம் மட்டுமே, சட்ட ஆலோசனை அல்ல", "सिर्फ़ समझाता है, कानूनी सलाह नहीं"],
+    "Voice typing in the browser uses Google (Chrome) or Microsoft (Edge).":
+      ["உலாவியின் குரல் உள்ளீடு Google (Chrome) அல்லது Microsoft (Edge) சேவையைப் பயன்படுத்தும்.", "ब्राउज़र में आवाज़ से लिखने के लिए Google (Chrome) या Microsoft (Edge) का इस्तेमाल होता है।"],
+    "Basic mode: answers use the document's own words. Add a free AI key for fuller explanations.":
+      ["அடிப்படை முறை: பதில்கள் ஆவணத்தின் சொற்களிலேயே. முழுமையான விளக்கத்துக்கு இலவச AI சாவியைச் சேர்க்கவும்.", "बेसिक मोड: जवाब दस्तावेज़ के अपने शब्दों में। पूरे स्पष्टीकरण के लिए मुफ़्त AI की जोड़ें।"],
     "Your answer": ["உங்கள் பதில்", "आपका जवाब"],
     "Not in the document": ["ஆவணத்தில் இல்லை", "दस्तावेज़ में नहीं"],
     "Spoken answer": ["சொல்லப்படும் பதில்", "बोला गया जवाब"],
@@ -232,9 +256,6 @@
     "Every clause": ["ஒவ்வொரு பிரிவும்", "हर क्लॉज़"],
     "General meaning, not from your document": ["பொது அர்த்தம், உங்கள் ஆவணத்திலிருந்து அல்ல", "सामान्य अर्थ, आपके दस्तावेज़ से नहीं"],
     "Worked out from the clause": ["பிரிவிலிருந்து கணக்கிடப்பட்டது", "क्लॉज़ से हिसाब लगाया गया"],
-    "Basic mode: answers are worked out from the document's own words, without AI. Tap a source to see the exact text. Connect a free Gemini or Groq key for fuller explanations.":
-      ["அடிப்படை முறை: AI இல்லாமல், ஒப்பந்தத்தின் சொந்த வார்த்தைகளிலிருந்து பதில்கள் கண்டறியப்படுகின்றன. சரியான உரையைப் பார்க்கப் பிரிவைத் தட்டுங்கள். முழு விளக்கத்திற்கு இலவச Gemini அல்லது Groq key சேர்க்கவும்.",
-       "बेसिक मोड: जवाब बिना AI के, अनुबंध के अपने शब्दों से निकाले जाते हैं। सही शब्द देखने के लिए क्लॉज़ पर टैप करें। पूरी व्याख्या के लिए मुफ़्त Gemini या Groq key जोड़ें।"],
     "Connect a free AI": ["இலவச AI-ஐ இணை", "मुफ़्त AI जोड़ें"],
     "Manage AI": ["AI-ஐ நிர்வகி", "AI प्रबंधित करें"],
     "AI explanations are on": ["AI விளக்கங்கள் இயக்கத்தில்", "AI व्याख्या चालू है"],

@@ -42,7 +42,7 @@
       <div class="hero">
         <div class="hero-copy">
           <h1 id="upload-title">Hear what you're signing.</h1>
-          <p class="lede">Give SaySure any agreement or document. It explains it out loud in plain words, in English, தமிழ் or हिन्दी, answers whatever you ask, and shows you the exact line behind every answer.</p>
+          <p class="lede">Upload any agreement or document. SaySure explains it out loud in English, தமிழ் or हिन्दी, answers your questions, and shows the line behind every answer.</p>
           <label class="drop" id="drop">
             <input id="file" type="file" accept="application/pdf,.pdf,image/*">
             <span class="drop-seal" aria-hidden="true">
@@ -74,7 +74,7 @@
           <label class="ai-read" id="ai-read" hidden>
             <input type="checkbox" id="ai-read-box">
             <span class="ai-read-text"><b>Read photos and scans faster with AI</b>
-              <span class="ai-read-note">The image goes to the AI service as it is, so names and numbers on it are not hidden. Leave it off to read privately on this server.</span>
+              <span class="ai-read-note">The image goes to the AI as it is, names and numbers included. Leave it off to read it privately here.</span>
               <span class="ai-read-service" id="ai-read-service" data-no-i18n></span></span>
           </label>
           <form id="paste-form" class="alt-form" hidden novalidate>
@@ -149,9 +149,12 @@
           <p id="ai-state"></p>
           <button type="button" id="open-ai" class="alt-btn" hidden>Connect a free AI</button>
         </div>
-        <p class="fine">Your document is kept only for this session and deleted when you end it. Phone, PAN and Aadhaar numbers are hidden before any text is sent to the AI.</p>
-        <p class="fine">When the browser does the listening (no AI key, or as a backup), Chrome sends your voice to Google and Edge to Microsoft to turn it into text.</p>
-        <p class="disclaimer">SaySure explains what your documents and agreements say. It is not legal advice.</p>
+        <ul class="trust" aria-label="Your privacy">
+          <li>Deleted when you end the session</li>
+          <li>Phone, PAN and Aadhaar hidden from the AI</li>
+          <li>Explains, never legal advice</li>
+        </ul>
+        <p class="fine">Voice typing in the browser uses Google (Chrome) or Microsoft (Edge).</p>
       </footer>
     </section>
 
@@ -349,7 +352,7 @@
   <dialog id="help-dialog" aria-labelledby="help-title">
     <form method="dialog" class="dialog-inner">
       <h2 id="help-title">Free help from a person</h2>
-      <p class="sub">SaySure explains documents; it is not legal advice. For something serious, talk to a lawyer or a trusted advisor before agreeing. These free government services can help:</p>
+      <p class="sub">SaySure explains; it is not legal advice. For anything serious, talk to a lawyer first. These free government services can help:</p>
       <ul class="help-list">
         <li><b>NALSA legal aid helpline</b><a href="tel:15100" class="help-num">15100</a><span>Free legal aid and advice from the National Legal Services Authority (toll-free).</span></li>
         <li><b>Tele-Law</b><a href="tel:14454" class="help-num">14454</a><span>Talk to a panel lawyer before a dispute starts: toll-free line, the Tele-Law app, or your nearest Common Service Centre.</span></li>
@@ -363,7 +366,7 @@
   <dialog id="ai-dialog" aria-labelledby="ai-title">
     <form method="dialog" class="dialog-inner">
       <h2 id="ai-title">Get fuller explanations</h2>
-      <p class="sub">Without AI, SaySure explains from the document's own words. With a free AI key it explains in its own words, connects different parts, and answers any question about the document. Every answer still cites its source, and every number is checked.</p>
+      <p class="sub">Without a key, SaySure uses the document's own words. A free key lets it explain in its own words and answer anything, still citing every line and checking every number.</p>
       <fieldset class="ai-choices">
         <legend>Service</legend>
         <label><input type="radio" name="ai-service" value="gemini" checked> Google Gemini <span class="tag-free">Free</span></label>
@@ -386,7 +389,7 @@
   <dialog id="record-dialog" aria-labelledby="record-title">
     <form method="dialog" class="dialog-inner">
       <h2 id="record-title">Record a spoken agreement</h2>
-      <p class="sub">For a call or a talk with a landlord, employer or lender. SaySure writes down what was said, with the time, and picks out what was promised. Recording someone without telling them is unfair and can be illegal, so tell everyone first.</p>
+      <p class="sub">For a call with a landlord, employer or lender. SaySure writes down what was said, with times, and picks out the promises. Tell everyone first: secret recording is unfair and can be illegal.</p>
       <label class="consent"><input type="checkbox" id="record-consent"> Everyone in this conversation knows it is being recorded and has agreed</label>
       <div class="record-row">
         <button type="button" id="record-start" class="primary small" disabled>Start recording</button>
@@ -402,7 +405,7 @@
   <dialog id="compare-dialog" aria-labelledby="compare-title">
     <form method="dialog" class="dialog-inner">
       <h2 id="compare-title">Compare with another version</h2>
-      <p class="sub">Choose the other version of this agreement (old or new). SaySure will tell you exactly what changed, clause by clause.</p>
+      <p class="sub">Choose the old or new version. SaySure tells you what changed, clause by clause.</p>
       <div class="actions">
         <label class="primary small file-btn"><input id="compare-file" type="file" accept="application/pdf,.pdf,image/*">Choose the other version</label>
         <button type="button" id="compare-sample" class="text-btn" hidden>Use our sample: rental agreement, version 2</button>
@@ -416,7 +419,7 @@
   <dialog id="share-dialog" aria-labelledby="share-title">
     <form method="dialog" class="dialog-inner">
       <h2 id="share-title">Share a summary</h2>
-      <p class="sub">This is exactly what will be shared. The document itself is not shared, and no names or ID numbers are included.</p>
+      <p class="sub">Only this summary is shared: not the document, and no names or ID numbers.</p>
       <pre id="share-preview" class="share-preview"></pre>
       <label class="consent"><input type="checkbox" id="share-consent"> I want to share this summary</label>
       <div class="actions">

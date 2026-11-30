@@ -300,7 +300,8 @@ def answer_question(question: str, doc: IngestedDocument, index: ClauseIndex,
     if brief:  # spoken plainly, without "according to clause X," in front of a one-line answer
         say = [sentences[0].text] + ([i18n.t("escalate", lang)] if escalate else [])
     else:
-        say = say_parts(sentences, doc, lang) + ([i18n.t("escalate", lang)] if escalate else []) + ([out.follow_up] if out.follow_up else [])
+        # The model's follow-up offer is shown as a tappable suggestion, not read out after every answer
+        say = say_parts(sentences, doc, lang) + ([i18n.t("escalate", lang)] if escalate else [])
     spoken = " ".join(say)
     return AnswerResult(**base, sentences=sentences, spoken=spoken, say=say,
                         display_numbers=display_numbers([s.text for s in sentences]),

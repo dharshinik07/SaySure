@@ -377,6 +377,12 @@
         `<span class="pc-id">${esc(id)}</span><div class="pc-text">${stamp}${c.title ? `<span class="pc-title">${esc(c.title)}</span>` : ""}${esc(c.text || "")}</div>${explain}</div>`;
     }).join("");
     requestAnimationFrame(renderRail);
+    if (!matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      document.querySelectorAll("#paper-body .pc-stamp").forEach((st, i) => {
+        st.style.animationDelay = `${0.35 + i * 0.09}s`;   // CSSOM, allowed by the strict CSP
+        st.classList.add("press-in");
+      });
+    }
   }
 
   // The paper's margin map: where the stamped clauses are, and which one is being spoken. Tap to jump.
@@ -394,6 +400,7 @@
       b.className = `rail-mark ${el.classList.contains("red") ? "red" : "amber"}`;
       b.dataset.goto = el.dataset.pc;
       b.style.top = `${Math.min(97, (el.offsetTop / h) * 100).toFixed(2)}%`;
+      b.style.animationDelay = `${0.5 + flagged.indexOf(el) * 0.06}s`;
       b.setAttribute("aria-label", `${L(el.classList.contains("red") ? "Serious" : "Check")}: ${nameOf(clauseById(el.dataset.pc) || { clause_id: el.dataset.pc })}`);
       return b;
     }), Object.assign(document.createElement("span"), { className: "rail-now", id: "rail-now", hidden: true }));
@@ -959,7 +966,7 @@
       const calc = (c) => (c ? `<span class="calc" title="${esc(L("Worked out from the clause"))}">${esc(c.replace(/ x /g, " × "))}</span>` : "");
       el.innerHTML = lead + general + r.sentences.map((s) => `<p class="ans-seg" data-ans="${k++}">${esc(s.text)}${calc(s.calculation)}${citeChip(s.clause, s.page)}${(s.also || []).map((a) => citeChip(a, (state.doc.clauses.find((c) => c.clause_id === a) || {}).page_start || s.page)).join("")}</p>`).join("") +
         (r.escalate ? `<p class="lawyer">${esc(L("This is important. Consider speaking to a lawyer or trusted advisor before agreeing."))} <button type="button" class="text-btn help-link">${esc(L("Free legal help"))}</button></p>` : "") +
-        (r.follow_up ? `<p class="note">${esc(r.follow_up)}</p>` : "");
+        (r.follow_up ? `<button type="button" class="follow" data-follow="${esc(r.follow_up)}">${esc(r.follow_up)}</button>` : "");
     }
     updateStatus((r.notices || []).some((n) => /^The AI service is busy for a moment/.test(n)));
     if (r.mode === "ai" && state.aiDown) {  // AI recovered mid-session: show it
@@ -979,6 +986,7 @@
         $("doc-title").querySelector(".mode").textContent = "Basic mode";
       }
     }
+    el.querySelector(".follow")?.addEventListener("click", (e) => ask(e.currentTarget.dataset.follow));
     el.insertAdjacentHTML("beforeend", `<button type="button" class="text-btn replay">Play again</button>`);
     el.querySelector(".replay").addEventListener("click", () => speakAnswer(el, r));
     el.scrollIntoView({ block: "nearest" });

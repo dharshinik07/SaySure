@@ -33,7 +33,8 @@
 :lang(ta) { --f-ui: "Mukta Malar", "Mukta", "Noto Sans Tamil", system-ui, sans-serif; }
 * { box-sizing: border-box; }
 html { scroll-behavior: smooth; }
-body { margin: 0; font-size: var(--s-0); line-height: 1.55; -webkit-font-smoothing: antialiased; font-family: var(--f-ui); }
+body { margin: 0; font-size: var(--s-0); line-height: 1.55; -webkit-font-smoothing: antialiased; font-family: var(--f-ui);
+       overflow-x: clip; }   /* entrances slide in from the edge: never a sideways scrollbar */
 [hidden] { display: none !important; }
 button, input, select, textarea { font: inherit; color: inherit; }
 :focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; border-radius: 3px; }
@@ -203,6 +204,11 @@ a.primary.disabled { opacity: .45; pointer-events: none; }
 .saved-items li { display: flex; justify-content: space-between; gap: 1rem; align-items: center; padding: 0.6rem 0; border-top: 1px solid var(--rule); flex-wrap: wrap; }
 .saved-actions { display: inline-flex; gap: 0.25rem; align-items: center; }
 
+.upload-foot .trust, .upload-foot .fine { grid-column: 1 / -1; }
+.trust { list-style: none; padding: 0; margin: 0; display: flex; flex-wrap: wrap; gap: 0.4rem 1.4rem; font-size: var(--s--1); font-weight: 600; color: var(--ink); }
+.trust li { display: inline-flex; align-items: center; gap: 0.45rem; }
+.trust li::before { content: ""; width: 0.95rem; height: 0.95rem; border-radius: 50%; flex: none;
+                    background: var(--green) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M4 8.5l2.5 2.5L12 5.5' fill='none' stroke='white' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / 0.8rem no-repeat; }
 .upload-foot { margin-top: 2.5rem; display: grid; gap: 0.75rem 3rem; align-items: start; }
 @media (min-width: 980px) { .upload-foot { grid-template-columns: 1fr 1fr; } .upload-foot .ai-card, .upload-foot .ocr-note { grid-column: 1 / -1; } }
 .ocr-note { margin: 0; font-size: var(--s--1); color: var(--ink-2); max-width: 70ch; }
@@ -370,7 +376,8 @@ a.primary.disabled { opacity: .45; pointer-events: none; }
 .numbers { display: flex; flex-wrap: wrap; gap: 0.3rem 0.4rem; margin: 0 0 0.5rem; padding: 0; list-style: none; }
 .numbers li { font-family: var(--f-type); font-weight: 700; font-size: var(--s--1); font-variant-numeric: tabular-nums; padding: 0.05rem 0.45rem;
               background: linear-gradient(transparent 55%, var(--marker) 55%); transition: background .25s, color .25s; }
-.numbers li.lit { background: var(--violet); color: #fff; }
+.numbers li.lit { background: var(--violet); color: #fff; animation: pop .35s cubic-bezier(.3,1.6,.5,1); }
+@keyframes pop { 40% { transform: scale(1.12); } }
 .numbers.small li { font-size: var(--s--2); }
 
 /* Risks: stamped */
@@ -515,6 +522,11 @@ body.is-speaking .pc.lit .pc-id::after { animation: speak-dot 1.2s ease-in-out i
 .calc { display: inline-block; margin-left: 0.4rem; font-family: var(--f-type); font-size: 0.85em; font-weight: 700; font-variant-numeric: tabular-nums; color: var(--ink);
         border-bottom: 3px double var(--ink); padding: 0 0.2rem; }
 .a .replay { padding: 0.25rem 0; margin-top: 0.25rem; font-size: var(--s--1); }
+.follow { display: flex; gap: 0.45rem; align-items: baseline; width: 100%; margin: 0.55rem 0 0.1rem; padding: 0.45rem 0.6rem; text-align: left;
+          background: none; border: 1px dashed var(--rule); border-radius: 4px; color: var(--ink-2); font-size: var(--s--1); cursor: pointer;
+          transition: border-color .15s, color .15s, background-color .15s; }
+.follow::before { content: "\21B3"; color: var(--violet); font-weight: 700; }
+.follow:hover { border-color: var(--violet); border-style: solid; color: var(--violet); background: var(--violet-wash); }
 .a .numbers { margin-top: 0.5rem; }
 .dots { display: inline-flex; gap: 3px; margin-right: 0.35rem; vertical-align: middle; }
 .dots i { width: 6px; height: 6px; border-radius: 50%; background: var(--violet); animation: blink 1s infinite ease-in-out; }
@@ -547,6 +559,14 @@ body.is-speaking .pc.lit .pc-id::after { animation: speak-dot 1.2s ease-in-out i
 .mic[aria-pressed="true"] .mic-seal { animation: turn 8s linear infinite; }
 .mic[aria-pressed="true"] .mic-seal rect, .mic[aria-pressed="true"] .mic-seal path { animation: none; }
 .mic[aria-pressed="true"] .ring { opacity: 1; border-color: var(--red); transform: scale(var(--level, 1)); transition: transform .08s; }
+/* listening: two red ripples travel outward, like sound leaving the seal */
+.mic::before, .mic::after { content: ""; position: absolute; inset: 0; border-radius: 50%; border: 2px solid var(--red); opacity: 0; pointer-events: none; }
+.mic[aria-pressed="true"]::before { animation: ripple 1.6s ease-out infinite; }
+.mic[aria-pressed="true"]::after { animation: ripple 1.6s .8s ease-out infinite; }
+@keyframes ripple { from { opacity: .55; transform: scale(1); } to { opacity: 0; transform: scale(1.75); } }
+/* idle: the seal breathes once in a while, inviting a tap */
+.dock:not([hidden]) .mic[aria-pressed="false"] { animation: breathe 5s 2s ease-in-out infinite; }
+@keyframes breathe { 0%, 86%, 100% { box-shadow: 0 8px 18px -8px rgba(58, 45, 140, .8); } 93% { box-shadow: 0 8px 18px -8px rgba(58, 45, 140, .8), 0 0 0 9px rgba(82, 66, 180, .16); } }
 .mic.busy { opacity: .7; cursor: progress; }
 .mic-status { grid-area: status; margin: 0; font-size: var(--s--1); color: var(--ink-2); min-height: 1.3em; }
 .stop { grid-area: stop; justify-self: center; background: none; border: 1px solid var(--ink-2); border-radius: 999px; padding: 0.15rem 0.75rem; font-size: var(--s--2); font-weight: 600; cursor: pointer; }
@@ -676,6 +696,13 @@ dialog::backdrop { background: rgba(29, 27, 44, .5); backdrop-filter: blur(2px);
 .kind-tag { font-size: 0.8em; border: 1px solid currentColor; border-radius: 3px; padding: 0 0.3rem; margin-left: 0.35rem; color: var(--ink-2); }
 
 /* ---------- Motion: each change is shown arriving, never just appearing ---------- */
+@keyframes stamp-thump { 0% { opacity: 0; transform: rotate(-16deg) scale(2.1); } 60% { opacity: .95; transform: rotate(-4deg) scale(.94); }
+                         100% { opacity: .85; transform: rotate(-6deg) scale(1); } }
+.pc-stamp.press-in { animation: stamp-thump .42s cubic-bezier(.3,1.4,.5,1) backwards; }
+.rail-mark { animation: grow-mark .35s cubic-bezier(.3,1.5,.5,1) backwards; }
+@keyframes grow-mark { from { opacity: 0; transform: translateY(-50%) scaleX(0); } }
+.panel:not([hidden]) .risk .sev { animation: sev-thump .4s .15s cubic-bezier(.3,1.4,.5,1) backwards; }
+@keyframes sev-thump { 0% { opacity: 0; transform: rotate(-14deg) scale(2); } 60% { opacity: 1; transform: rotate(-3deg) scale(.95); } }
 @keyframes enter-up { from { opacity: 0; transform: translateY(14px); } }
 @keyframes enter-left { from { opacity: 0; transform: translateX(-18px) rotate(-0.4deg); } }
 @keyframes enter-right { from { opacity: 0; transform: translateX(18px); } }
