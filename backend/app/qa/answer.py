@@ -107,7 +107,12 @@ _NUMBER_DISPLAY = re.compile(
     re.IGNORECASE,
 )
 _LOWER_OK = {"the", "you", "your", "if", "there", "it", "this", "either", "a", "an", "rent", "any",
-             "both", "each", "all", "no", "only", "interest", "prepayment", "work", "money", "they"}
+             "both", "each", "all", "no", "only", "interest", "prepayment", "work", "money", "they",
+             # seen live from Gemini: "According to clause 6.2, Four months is inside..."
+             "since", "because", "after", "before", "when", "during", "within", "unless", "until", "once",
+             "these", "those", "its", "their", "every", "most", "some", "late", "early", "notice", "yes"}
+_NUMBER_WORDS = {"one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve",
+                 "half", "twenty", "thirty", "forty", "fifty", "hundred"}
 
 
 def display_numbers(texts: list[str]) -> list[str]:
@@ -161,7 +166,7 @@ def say_parts(sentences: list[CitedSentence], doc: IngestedDocument, lang: str =
         text = s.text
         if s.clause != last:
             first = text.split(" ", 1)[0].lower().strip(",")
-            if first in _LOWER_OK:
+            if first in _LOWER_OK or first in _NUMBER_WORDS or (first.endswith("ing") and len(first) > 4):
                 text = text[0].lower() + text[1:]
             text = f"According to {_spoken_ref(doc.clause(s.clause))}, {text}"
         parts.append(text)

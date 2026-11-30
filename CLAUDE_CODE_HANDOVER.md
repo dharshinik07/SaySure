@@ -719,3 +719,23 @@ Everything below was run and checked on Windows 11, Python 3.14, Chromium via Pl
 
 **Still open (needs the user)**: live AI check with a Gemini/Groq key; create the public GitHub repo and push;
 record the video; optional Render deploy. See README "Submission checklist".
+
+### 10.1 Live AI verification (30 Nov 2026, 15:40–16:30 IST)
+Keys supplied by the user: Gemini (works), OpenAI (out of quota), Groq (key rejected). Failover skipped the
+broken two correctly. Real-world failures found and fixed, each with a test:
+1. `gemini-2.5-flash` and `-lite` are closed to new keys ("model not available"): new default lists.
+2. Gemini 503 "model is overloaded" on 3.8-flash / flash-latest, and 3.5-flash hanging until timeout: an overloaded,
+   hanging or (Gemini-only, per-model) rate-limited model is set aside (`OpenAICompatible._busy`) and the next model
+   answers; the whole service is no longer rested for it. Timeout default 90 s -> 45 s.
+3. Gemini cites "Clause 6.2" instead of "6.2": every claim was dropped as "cited clause is not in the document"
+   (8 of 12 briefing lines). `verify.clause_ref` maps model references; the prompts now ask for the bare id.
+4. When all services fail, the reported error is the one that will clear (overloaded), not "Groq rejected the key".
+5. Judgement questions ("is the rent increase fair? yes or no") were "not found": the prompt now says what the
+   document says on the point (clause 3.3) and leaves the judgement to the user.
+6. "According to clause 6.2, Four months..." casing; Tamil briefings had English AI risk reasons (now translated rule
+   reasons or a translated "read this part carefully").
+7. Tests read the developer's `.env`: conftest and the e2e servers now blank every AI key.
+Voice: a synthetic spoken question recorded by Chromium (webm/opus) was transcribed exactly by Gemini; code-mixed
+Hindi ("kiraya kitna hai") exact; Tamil needs a real speaker (the synthetic voice mispronounced it).
+The user's real keys were first typed into `.env.example` (tracked); they were moved to `.env` (ignored) and the
+example restored before any commit.

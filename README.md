@@ -247,7 +247,7 @@ Settings: `LOG_LEVEL`, `TRUST_PROXY` (use `X-Forwarded-For` for rate limits; def
 ```bash
 cd backend
 pip install -r requirements-dev.txt && playwright install chromium
-pytest                              # 329 unit + API tests (3 OCR tests skip without Tesseract)
+pytest                              # 338 unit + API tests (3 OCR tests skip without Tesseract)
 python -m tests.e2e.run_e2e         # 103 browser checks through the running app (both modes)
 python scripts/deck_shots.py --url http://127.0.0.1:8000   # retake deck screenshots + reprint the deck PDF
 python scripts/eval_extraction.py   # risk-flag / extraction evaluation vs. gold labels
@@ -312,9 +312,15 @@ question  -> mishearing fixes -> navigation command? -> BM25 retrieval over clau
 
 ## Limitations (honest)
 
-- **No AI service was called live while building** (no key or network in the build environment). Requests follow
-  the documented OpenAI-compatible APIs (Gemini and Groq included) and are tested against a fake server.
-  Run one real document after adding a key. Model names change; each service tries a short fallback list.
+- **Live AI check (30 Nov 2026, Gemini free tier):** briefings, risk extraction, cited answers with checked sums,
+  "only the date", "yes or no", "does not mention that", Tamil answers to code-mixed questions, and voice questions
+  (Chrome's webm recording transcribed by Gemini, then read back) all worked against the real API. What it took:
+  `gemini-2.5-flash(-lite)` are closed to new keys, so the defaults are now `gemini-3.8-flash`,
+  `gemini-flash-latest`, then the fast lite models; an overloaded (503), hanging or rate-limited model is set aside for
+  a few minutes and its sibling answers; model citations like "Clause 6.2" are mapped to clause 6.2. Analysing a
+  sample takes about 12–20 s on the free tier; an answer about 3–9 s. **Not checked live:** OpenAI and Groq (the keys
+  tried were out of quota or invalid, and failover skipped them correctly), OpenAI's voice, Tamil and Hindi speech from
+  a native speaker, and photo OCR through a vision model.
 - **Basic mode understands common question types** (for agreements: money, periods, dates, leaving early, can/must,
   what-if, risks; for any document: summary, main point, a section's topic, next steps; for both: explain a
   clause or section, word meanings). It explains by selecting and simplifying the document's own sentences; it

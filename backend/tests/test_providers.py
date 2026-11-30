@@ -126,3 +126,104 @@ def test_configuration_from_environment(monkeypatch):
     groq = ps[0]
     assert groq.asr_model == "whisper-large-v3-turbo" and groq._base == "https://api.groq.com/openai/v1"
     assert ps[1]._base == "https://generativelanguage.googleapis.com/v1beta/openai" and ps[1].vision
+
+
+def test_overloaded_model_moves_to_the_next_model(server):
+    """Seen live on 30 Nov 2026: Gemini answered, then returned 503 'model is overloaded' for gemini-2.5-flash."""
+    Fake.seen = []
+    Fake.script = {"k": [(503, {"error": {"message": "The model is overloaded. Please try again later."}}),
+                         (200, chat('{"answer": "ok"}'))]}
+    p = svc(server, "k", models=["busy", "spare"])
+    assert p.complete_json("sys", "q", SCHEMA, "x") == {"answer": "ok"}
+    assert [r["model"] for _, _, r in Fake.seen] == ["busy", "spare"]
+    # the busy model is set aside for a while (not dropped): the next request goes straight to its sibling
+    assert "busy" in p._busy and p._models == ["busy", "spare"]
+    Fake.seen = []
+    Fake.script = {"k": [(200, chat('{"answer": "again"}'))]}
+    assert p.complete_json("sys", "q", SCHEMA, "x") == {"answer": "again"}
+    assert [r["model"] for _, _, r in Fake.seen] == ["spare"]
+
+
+def test_a_hanging_model_is_skipped_like_an_overloaded_one():
+    from app.llm.openai_provider import _error
+    p = OpenAICompatible("z", "http://127.0.0.1:9", "k", ["slow", "quick"], ["s"], label="z")
+    calls = []
+
+    def post(path, body, ctype, base=None, headers=None):
+        model = json.loads(body)["model"]
+        calls.append(model)
+        if model == "slow":
+            raise _error("z", "network", "Could not reach z: The read operation timed out")
+        return json.dumps(chat('{"answer": "fast"}')).encode()
+    p._post = post
+    assert p.complete_json("s", "q", SCHEMA, "x") == {"answer": "fast"} and calls == ["slow", "quick"]
+
+
+def test_all_failing_reports_the_failure_that_will_clear(server):
+    """OpenAI out of quota, Gemini overloaded, Groq with a bad key: the session should hear 'overloaded'
+    (kind 'server', back in seconds), not 'rejected the key' from the last service in the list."""
+    Fake.script = {"l": [(429, {"error": {"message": "You exceeded your current quota"}})],
+                   "m": [(503, {"error": {"message": "The model is overloaded."}})],
+                   "n": [(401, {"error": {"message": "Invalid API Key"}})]}
+    f = Failover([svc(server, "l"), svc(server, "m"), svc(server, "n")])
+    with pytest.raises(ProviderError) as ei:
+        f.complete_json("s", "q", SCHEMA, "x")
+    assert ei.value.kind == "server" and "m is having problems (503)" in str(ei.value)
+    # the overloaded service rests briefly; the bad key rests for a day
+    import time as _t
+    assert f.rest_until["m"] - _t.time() <= 21 and f.rest_until["n"] - _t.time() > 3600
+
+
+def test_model_clause_references_are_understood():
+    """Gemini, live: claims cited "Clause 6.2" and were all dropped as 'cited clause is not in the document'."""
+    from app.qa.verify import clause_ref
+    ids = {k: None for k in ("preamble", "3.1", "6.2", "6.3", "2", "signatures")}
+    for raw, want in [("Clause 6.2", "6.2"), ("clause 6.3.", "6.3"), ("§6.2", "6.2"), ("6.2(a)", "6.2"),
+                      ("Section 2", "2"), ("Clause 3.1, p. 1", "3.1"), ("Opening", "preamble"), ("6.3", "6.3"),
+                      ("[Clause 6.3]", "6.3"), ("Clause 9.9", "Clause 9.9")]:
+        assert clause_ref(raw, ids) == want, raw
+
+
+def test_verification_keeps_a_claim_that_cites_clause_with_the_word_clause():
+    from app.models.schemas import Clause
+    from app.qa.verify import verify_claims
+    from app.qa.verify import Claim
+    c = Clause(clause_id="6.3", label="Clause", title=None, text="If the Tenant leaves during the lock-in period, the Tenant forfeits two months' rent from the deposit.", page_start=2, page_end=2)
+    claim = Claim(text="If you leave during the lock-in period, you forfeit two months' rent from the deposit.", source_clause="Clause 6.3")
+    kept, report = verify_claims([claim], [c], None, trust_close=True)
+    assert kept and kept[0].source_clause == "6.3", report
+
+
+def test_spoken_answer_reads_naturally_after_the_clause_name():
+    """Gemini, live: 'According to clause 6.2, Four months is inside ...' (capital after the comma)."""
+    from pathlib import Path
+    from app.ingest.pipeline import ingest
+    from app.qa.answer import CitedSentence, say_parts
+    pdf = Path(__file__).resolve().parents[2] / "frontend" / "samples" / "rental_agreement.pdf"
+    doc = ingest(pdf.name, pdf.read_bytes())
+    s = [CitedSentence(text="Four months is inside your six-month lock-in period.", clause="6.2", page=2, citation="Clause 6.2, p. 2"),
+         CitedSentence(text="Leaving early costs two months' rent.", clause="6.3", page=2, citation="Clause 6.3, p. 2")]
+    parts = say_parts(s, doc)
+    assert ", four months is inside" in parts[0] and ", leaving early costs" in parts[1]
+
+
+def test_gemini_limit_on_one_model_moves_to_its_sibling(server):
+    """Gemini counts limits per model: one model at its limit must not rest the whole service for an hour."""
+    Fake.seen = []
+    Fake.script = {"gemini": [(429, {"error": {"code": 429, "message": "You exceeded your current quota. "
+                                               "Quota exceeded for metric: generate_content_free_tier_requests, model: m1"}}),
+                              (200, chat('{"answer": "from m2"}'))]}
+    p = svc(server, "gemini", models=["m1", "m2"])
+    f = Failover([p])
+    assert f.complete_json("s", "q", SCHEMA, "x") == {"answer": "from m2"}
+    assert [r["model"] for _, _, r in Fake.seen] == ["m1", "m2"] and "m1" in p._busy and not f.rest_until
+
+
+def test_openai_quota_still_rests_the_service(server):
+    """OpenAI's quota is per account: no model hopping; the service rests and failover moves on."""
+    Fake.seen = []
+    Fake.script = {"o": [(429, {"error": {"message": "You exceeded your current quota", "type": "insufficient_quota"}})]}
+    p = svc(server, "o", models=["a", "b"])
+    with pytest.raises(ProviderError) as ei:
+        p.complete_json("s", "q", SCHEMA, "x")
+    assert ei.value.kind == "quota" and [r["model"] for _, _, r in Fake.seen] == ["a"]

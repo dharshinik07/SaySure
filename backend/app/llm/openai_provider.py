@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import base64
 import json
+import time
 import re
 import urllib.error
 import urllib.request
@@ -23,6 +24,9 @@ import uuid
 from typing import Optional
 
 from app.config import settings
+
+import logging
+log = logging.getLogger("saysure")
 from app.llm.base import ProviderError
 
 
@@ -110,6 +114,7 @@ class OpenAICompatible:
         self._json_schema = json_schema   # flips to False if the service rejects it
         self.audio_chat = audio_chat      # can transcribe by listening to inline audio (Gemini)
         self._native = (native_base or "").rstrip("/")
+        self._busy: dict[str, float] = {}   # model -> time it may be tried again (overloaded or hanging)
         if not self._models:
             raise ValueError(f"{name}: no model configured")
 
@@ -141,6 +146,7 @@ class OpenAICompatible:
                 raise _error(self.name, "auth", f"{self.label} rejected the API key.") from e
             if e.code == 429 or "quota" in low or "rate limit" in low:
                 wait = _retry_after(e, raw_text)
+                log.info("%s answered %s: %s", self.label, e.code, re.sub(r"\s+", " ", raw_text)[:400])
                 if _is_rate_limit(low, wait):
                     err = _error(self.name, "rate", f"{self.label} is busy (requests per minute limit); retry in "
                                                     f"{int(wait) if wait else 'a few'} s.")
@@ -158,15 +164,46 @@ class OpenAICompatible:
         except (urllib.error.URLError, TimeoutError, OSError) as e:
             raise _error(self.name, "network", f"Could not reach {self.label}: {getattr(e, 'reason', e)}") from e
 
+    BUSY_S = 120
+
+    def _order(self, models: list[str]) -> list[str]:
+        """Models to try, the ones that just said "overloaded" (or hung) last."""
+        now = time.time()
+        return sorted(models, key=lambda m: self._busy.get(m, 0) > now)
+
+    def _skippable(self, e: ProviderError) -> bool:
+        """A failure of this model, not of the service: gone, overloaded, or hanging. Try its sibling.
+        On Gemini, request limits and quotas are counted per model too (seen live 30 Nov 2026: one model at its
+        limit while the others answered), so a limit there also moves to the next model."""
+        kind = getattr(e, "kind", "")
+        if kind in ("rate", "quota") and self.name == "gemini":
+            return True
+        return kind in ("model", "server") or (kind == "network" and "timed out" in str(e))
+
+    def _set_aside(self, model: str, e: ProviderError) -> None:
+        kind = getattr(e, "kind", "")
+        if kind == "model":
+            return
+        secs = {"quota": 600, "rate": min(max(getattr(e, "retry_after", None) or 30, 5), 120)}.get(kind, self.BUSY_S)
+        self._busy[model] = time.time() + secs
+
     def _chat(self, messages: list, models: list[str], extra: dict) -> str:
         last = None
-        for model in models:  # model names change; try the next one if a model is gone
+        # Model names change (Google closed gemini-2.5-flash to new keys in Nov 2026), and one model can be
+        # overloaded ("503 The model is overloaded") or hang while its sibling answers in seconds: try the
+        # next model before giving up on this service, and set the busy one aside for a couple of minutes.
+        for model in self._order(models):
             payload = {"model": model, "temperature": 0, "messages": messages, **extra}
+            t0 = time.time()
             try:
                 raw = self._post("/chat/completions", json.dumps(payload).encode(), "application/json")
             except ProviderError as e:
-                if getattr(e, "kind", "") == "model":
-                    last = e
+                if self._skippable(e):
+                    log.info("%s model %s skipped after %.1f s (%s); trying the next model", self.label, model,
+                             time.time() - t0, getattr(e, "kind", "error"))
+                    self._set_aside(model, e)
+                    if last is None or getattr(last, "kind", "") == "model":
+                        last = e          # report an overload rather than a missing fallback model
                     continue
                 raise
             try:
@@ -175,7 +212,10 @@ class OpenAICompatible:
                 raise _error(self.name, "bad_output", f"{self.label} returned an unexpected response.") from e
             if msg.get("refusal"):
                 raise _error(self.name, "bad_output", f"The model declined: {msg['refusal']}")
-            if model != models[0]:  # remember the one that works
+            self._busy.pop(model, None)
+            # remember a working model in place of one that is gone (not of one that was only busy)
+            skipped = models[:models.index(model)]
+            if skipped and all(m not in self._busy for m in skipped):
                 models.remove(model)
                 models.insert(0, model)
             return msg.get("content") or ""
@@ -258,12 +298,14 @@ class OpenAICompatible:
             "generationConfig": {"temperature": 0},
         }).encode()
         last = None
-        for model in self._models:
+        # transcription is simple work: the fast "lite" models first, then the larger ones
+        for model in self._order(list(dict.fromkeys(self._small + self._models))):
             try:
                 raw = self._post(f"/models/{model}:generateContent", body, "application/json",
                                  base=self._native, headers={"x-goog-api-key": self._key})
             except ProviderError as e:
-                if getattr(e, "kind", "") == "model":
+                if self._skippable(e):
+                    self._set_aside(model, e)
                     last = e
                     continue
                 raise
@@ -274,6 +316,8 @@ class OpenAICompatible:
             cands = data.get("candidates") or []
             parts = ((cands[0].get("content") or {}).get("parts") or []) if cands else []
             return clean_transcript("".join(p.get("text", "") for p in parts if isinstance(p, dict)))
+        if last is not None and getattr(last, "kind", "") != "model":
+            raise last   # every model overloaded or hanging: the service rests briefly, the browser listens
         # Every audio model missing: not worth resting the whole service (chat still works)
         e = _error(self.name, "bad_request", f"{self.label}: no model could transcribe audio ({last}).")
         raise e

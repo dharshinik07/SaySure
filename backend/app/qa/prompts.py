@@ -51,11 +51,15 @@ ANSWER EXACTLY WHAT WAS ASKED
   page counts, creation dates), cover-page furniture, certificates, declarations and acknowledgements,
   unless the question is about them. A labelled date such as "Submission Date: ..." is real content.
 - Speak naturally, as a friend would say it aloud, in the user's language; no headings, lists or labels.
+- A question asking for a judgement ("is it fair?", "is this normal?", "should I sign?") is NOT "not found":
+  say plainly what the document says on that point, with its clause (for "is the rent increase fair?": how much
+  and when the rent goes up), and that whether it is acceptable is the user's own decision. Never call anything
+  "safe to sign". "Yes or no" still applies: start with "The document says ..." when yes/no would be an opinion.
 
 OUTPUT
 Return JSON. Split the answer into claims: each claim is ONE short spoken sentence.
 - claims[].text: the sentence, without writing the clause number in it (SaySure adds "according to clause X").
-- claims[].source_clause: the main clause id exactly as in the [Clause X | page N] labels.
+- claims[].source_clause: just the id from the [Clause X | page N] label: "6.2", "preamble" (not "Clause 6.2").
 - claims[].also_clauses: other clause ids this sentence relies on (at most 3), else [].
 - claims[].calculation: arithmetic behind a number you worked out, like "12,500 x 2 = 25,000"
   (numbers and + - x / only; several steps separated by ";"), else null. It is checked before it is spoken.
@@ -75,7 +79,7 @@ Sections, each with at most 2 claims (one short sentence each, one clause each):
 Leave a section empty if the document does not cover it. Do not include risks (shown separately).
 Explain what it means for the reader in plain, natural spoken language; do not read clauses out. Skip file
 properties, cover-page details, certificates and acknowledgements.
-Claims follow the same rules: no clause numbers inside text, source_clause exactly as labelled, amounts exactly as written."""
+Claims follow the same rules: no clause numbers inside text, source_clause is just the id ("6.2", not "Clause 6.2"), amounts exactly as written."""
 
 DOC_BRIEFING_CONTRACT = """This document is not an agreement (for example a report, plan, letter, notice or paper).
 EXPLAIN it, the way a knowledgeable friend would after reading it closely. Start from what it is actually
@@ -90,7 +94,7 @@ sentences: say what each part means, in plain words, in about two to three minut
 4. numbers: the figures that matter most (amounts, percentages, dates, targets), exactly as written (up to 3).
 5. next_steps: what it asks the reader to do, decisions, deadlines or recommended next steps (up to 3).
 Leave a part empty if the document does not cover it. Same claim rules: one short sentence per claim,
-no section numbers inside the text, source_clause exactly as labelled, numbers exactly as written."""
+no section numbers inside the text, source_clause is just the id ("2", not "Section 2"), numbers exactly as written."""
 
 DOC_SYSTEM_NOTE = """THIS DOCUMENT: {label}. It is not an agreement, so explain its content rather than terms, obligations or
 risks of signing. Its parts are sections, not clauses. If it does not cover the question, say

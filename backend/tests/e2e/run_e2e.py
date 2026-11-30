@@ -71,7 +71,9 @@ def check(name: str, fn) -> None:
 
 
 def start(cmd: list[str], port: int) -> subprocess.Popen:
-    env = {**os.environ, "OPENAI_API_KEY": ""}
+    # no real AI service, even if .env has keys: "no key" means no key, and the AI run uses the scripted stand-in
+    env = {**os.environ, **{k: "" for k in ("OPENAI_API_KEY", "GEMINI_API_KEY", "GROQ_API_KEY", "OPENROUTER_API_KEY",
+                                             "OLLAMA_MODEL", "PROVIDER_ORDER")}}
     # Server logs go to a file, not a pipe: nobody reads the pipe while tests run, and on Windows its small
     # buffer fills up, the server blocks on writing a log line, and every request after that hangs.
     log = tempfile.NamedTemporaryFile(prefix=f"saysure-e2e-{port}-", suffix=".log", delete=False)

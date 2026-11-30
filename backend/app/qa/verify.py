@@ -170,6 +170,31 @@ def close_to_text(claim: str, cited: str) -> bool:
     return bool(_NEG.search(claim)) == bool(_NEG.search(cited))
 
 
+_REF_PREFIX = re.compile(r"^\s*(?:\[|\()?\s*(?:clause|cl\.?|section|sec\.?|para(?:graph)?|article|art\.?|§|at)\s*", re.I)
+
+
+def clause_ref(raw: Optional[str], by_id: dict) -> Optional[str]:
+    """The clause id a model meant. Real models (seen with Gemini, 30 Nov 2026) cite "Clause 6.2", "§6.2",
+    "6.2(a)" or "Section 2" where the schema asks for "6.2"; a correct claim must not be dropped for that."""
+    if raw is None:
+        return None
+    ref = str(raw).strip()
+    if ref in by_id:
+        return ref
+    low = ref.lower().strip(" .:;,[]()")
+    for word in ("preamble", "signatures"):
+        if word in by_id and (low == word or low in ("opening", "opening section", "the opening") and word == "preamble"):
+            return word
+    ref = _REF_PREFIX.sub("", ref).strip(" .:;,[]")
+    ref = re.sub(r",?\s*(?:p\.|page)\s*\d+.*$", "", ref, flags=re.I).strip(" .:;,[]")
+    if ref in by_id:
+        return ref
+    base = re.sub(r"\s*\([a-z0-9]{1,3}\)\s*$", "", ref, flags=re.I)   # 6.2(a) -> 6.2
+    if base in by_id:
+        return base
+    return str(raw)
+
+
 def verify_claims(claims: list[Claim], allowed: list[Clause], provider: Optional[Provider],
                   question: str = "", trust_close: bool = False) -> tuple[list[Claim], list[dict]]:
     """trust_close: accept claims that closely restate their clause without asking the model (used for the
@@ -181,6 +206,8 @@ def verify_claims(claims: list[Claim], allowed: list[Clause], provider: Optional
     asked = tuple(re.findall(r"\d[\d,]*(?:\.\d+)?", normalize_numbers(question)))
     doc_text = " ".join(f"{c.title or ''} {c.text}" for c in allowed)
     for cl in claims:
+        cl.source_clause = clause_ref(cl.source_clause, by_id)
+        cl.also_clauses = [clause_ref(x, by_id) for x in cl.also_clauses]
         cl.also_clauses = [x for x in cl.also_clauses if x in by_id and x != cl.source_clause][:3]
         c = by_id.get(cl.source_clause)
         calc = check_calculation(cl.calculation)

@@ -167,3 +167,20 @@ def test_speech_never_reads_ids_aloud():
 def test_quiz_answers_in_tamil_and_hindi(said, idx):
     from app.qa.quiz import match_choice
     assert match_choice(said, ["Rs. 12,500", "Rs. 25,000", "Rs. 5,000"]) == idx
+
+
+def test_ai_risk_reasons_are_not_left_in_english_in_a_tamil_briefing():
+    """Live Gemini run, 30 Nov 2026: 'Things to watch' lines in a Tamil briefing were the AI's English reasons."""
+    from pathlib import Path
+    from app.analysis.assess import RiskFlag
+    from app.ingest.pipeline import ingest
+    from app.qa.briefing import watch_reason
+    pdf = Path(__file__).resolve().parents[2] / "frontend" / "samples" / "rental_agreement.pdf"
+    doc = ingest(pdf.name, pdf.read_bytes())
+    c = doc.clause("6.3")
+    f = RiskFlag(clause="6.3", page=c.page_start, clause_title=c.title, severity="red", source="rule+ai",
+                 reason="Leaving during the lock-in period results in forfeiting two months' rent from the deposit.")
+    for lang in ("ta", "hi"):
+        why = watch_reason(f, doc, lang)
+        assert not any(w in why for w in ("Leaving", "lock-in period results")), why
+    assert watch_reason(f, doc, "en") == f.reason

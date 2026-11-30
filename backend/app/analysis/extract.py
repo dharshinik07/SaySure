@@ -91,6 +91,17 @@ def ground(ex: Extraction, doc: IngestedDocument) -> tuple[Extraction, list[str]
     return ex, warnings
 
 
+def _clause_refs(obj, by_id: dict):
+    """Models write "Clause 6.3" where the schema asks for "6.3": map every clause field to a real id."""
+    from app.qa.verify import clause_ref
+    if isinstance(obj, dict):
+        return {k: (clause_ref(v, by_id) if k in ("clause", "source_clause", "clause_id") and isinstance(v, str)
+                    else _clause_refs(v, by_id)) for k, v in obj.items()}
+    if isinstance(obj, list):
+        return [_clause_refs(x, by_id) for x in obj]
+    return obj
+
+
 def extract(doc: IngestedDocument, dtype: DocumentType, provider: Provider) -> tuple[Extraction, list[str]]:
     checklist = "\n".join(f"- {item}" for item in CHECKLISTS[dtype])
     user = (
@@ -99,5 +110,5 @@ def extract(doc: IngestedDocument, dtype: DocumentType, provider: Provider) -> t
         f"DOCUMENT:\n{clauses_context(doc.clauses)}"
     )
     raw = provider.complete_json(SYSTEM, user, strict_schema(Extraction), "agreement_extraction")
-    ex = Extraction.model_validate(raw)
+    ex = Extraction.model_validate(_clause_refs(raw, {c.clause_id: c for c in doc.clauses}))
     return ground(ex, doc)

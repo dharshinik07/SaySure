@@ -105,7 +105,7 @@ def build_segments(doc: IngestedDocument, sections: list[BriefingSection], intro
     if analysis is not None:
         for f in analysis.top_risks[:3]:
             c = doc.clause(f.clause)
-            why = i18n.reason(f.reason, lang)
+            why = watch_reason(f, doc, lang)
             segs.append(Segment(heading=h("Things to watch"), say=f"{i18n.severity(f.severity, lang)}, {c.ref if i18n.norm(lang) == 'en' else i18n.ref(c, lang)}: {why}",
                                 text=why, clause=f.clause, page=f.page, citation=c.citation, severity=f.severity))
     closing = i18n.t("closing", lang)
@@ -122,7 +122,7 @@ def risks_sentence(analysis: Analysis, n: int = 3, doc: Optional[IngestedDocumen
     for f in top:
         c = doc.clause(f.clause) if doc is not None else None
         ref = (c.ref if i18n.norm(lang) == "en" else i18n.ref(c, lang)) if c is not None else f"clause {f.clause}"
-        parts.append(f"{i18n.severity(f.severity, lang)}, {ref}: {i18n.reason(f.reason, lang)}")
+        parts.append(f"{i18n.severity(f.severity, lang)}, {ref}: {watch_reason(f, doc, lang)}")
     return f"The top {len(top)} things to watch. " + " ".join(parts) if i18n.norm(lang) == "en" else " ".join(parts)
 
 
@@ -160,3 +160,20 @@ def make_briefing(doc: IngestedDocument, analysis: Analysis, provider: Provider,
     return Briefing(segments=segments, sections=sections, risks_spoken=risks, spoken=spoken,
                     display_numbers=display_numbers(texts),
                     dropped_claims=len(all_claims) - len(kept), verification=report)
+
+
+def watch_reason(f, doc, lang) -> str:
+    """Why a clause is risky, in the user's language. AI-found reasons arrive in English (seen live in a Tamil
+    briefing): then use the translated rule reason for that clause, or a translated "read this carefully"."""
+    from app import i18n
+    why = i18n.reason(f.reason, lang)
+    if i18n.norm(lang) == "en" or why != f.reason:
+        return why
+    c = doc.clause(f.clause) if doc is not None else None
+    if c is not None:
+        from app.analysis.rules import check_clause
+        for _rule, text in check_clause(c):
+            t = i18n.reason(text, lang)
+            if t != text:
+                return t
+    return i18n.t("watch_generic", lang)

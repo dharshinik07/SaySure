@@ -37,7 +37,7 @@ class Settings:
     asr_model: str = os.getenv("OPENAI_ASR_MODEL", "whisper-1")
     tts_model: str = os.getenv("OPENAI_TTS_MODEL", "tts-1")
     tts_voice: str = os.getenv("OPENAI_TTS_VOICE", "alloy")
-    request_timeout_s: int = int(os.getenv("OPENAI_TIMEOUT_S", "90"))
+    request_timeout_s: int = int(os.getenv("OPENAI_TIMEOUT_S", "45"))
 
     # Sessions (temporary; deleted on "End session" or after this many minutes)
     session_ttl_minutes: int = int(os.getenv("SESSION_TTL_MINUTES", "120"))

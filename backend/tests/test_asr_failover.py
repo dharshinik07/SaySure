@@ -88,7 +88,7 @@ def test_whisper_quota_fails_over_to_gemini_listening(server):
     f = Failover([whisper(server), gemini(server)])
     assert f.transcribe(WEBM, "speech.webm", "lock-in, deposit", "en") == "When is rent due?"
     call = Fake.seen[-1]
-    assert call["path"] == "/gem/models/gemini-2.5-flash:generateContent"
+    assert call["path"] == "/gem/models/lite:generateContent"   # the fast small model listens first
     headers = {k.lower(): v for k, v in call["headers"].items()}
     assert headers.get("x-goog-api-key") == "gkey" and "authorization" not in headers
     parts = call["req"]["contents"][0]["parts"]

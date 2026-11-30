@@ -34,7 +34,8 @@ RATE_RETRY_DELAYS = (2.0, 4.0)
 RATE_MAX_WAIT_S = 6.0
 _sleep = time.sleep  # tests replace this
 
-REST = {"quota": 600, "rate": 10, "auth": 24 * 3600, "model": 3600, "server": 60, "network": 60, "bad_output": 0}
+REST = {"quota": 600, "rate": 10, "auth": 24 * 3600, "model": 3600, "server": 20, "network": 30, "bad_output": 0}
+TRANSIENT = ("rate", "server", "network")
 
 
 def _env(name: str, default: str = "") -> str:
@@ -63,8 +64,10 @@ def build_providers(only: Optional[str] = None) -> list:
     if _env("GEMINI_API_KEY"):
         found["gemini"] = OpenAICompatible(
             "gemini", "https://generativelanguage.googleapis.com/v1beta/openai", _env("GEMINI_API_KEY"),
-            _models("GEMINI_MODEL", ["gemini-2.5-flash", "gemini-3.5-flash", "gemini-flash-latest"]),
-            _models("GEMINI_SMALL_MODEL", ["gemini-2.5-flash-lite", "gemini-3.5-flash-lite", "gemini-flash-lite-latest"]),
+            # Checked live on 30 Nov 2026: gemini-2.5-flash(-lite) are closed to new keys; the larger models are
+            # often overloaded on the free tier, so a lite model is the last resort of the main list too.
+            _models("GEMINI_MODEL", ["gemini-3.8-flash", "gemini-flash-latest", "gemini-3.5-flash-lite", "gemini-flash-lite-latest", "gemini-3.1-flash-lite"]),
+            _models("GEMINI_SMALL_MODEL", ["gemini-3.5-flash-lite", "gemini-flash-lite-latest", "gemini-3.1-flash-lite"]),
             vision=True, label="Gemini", audio_chat=_env("GEMINI_AUDIO", "1") != "0",
             native_base=_env("GEMINI_NATIVE_BASE_URL", "https://generativelanguage.googleapis.com/v1beta"))
     if _env("GROQ_API_KEY"):
@@ -206,10 +209,13 @@ class Failover:
             if rest:
                 self.rest_until[p.name] = time.time() + rest
             log.warning("AI service %s failed on %s (%s): %s", p.name, method, kind, e)
-            last = e
+            # Report the failure that will clear soonest: "Gemini is overloaded" says more about when AI is
+            # back than "Groq rejected the key" from a service that was never going to answer.
+            if last is None or (kind in TRANSIENT and getattr(last, "kind", "") not in TRANSIENT):
+                last = e
         if len(ready) > 1:
             names = ", ".join(p.label for p in ready)
-            err = ProviderError(f"All AI services failed ({names}). Last: {last}")
+            err = ProviderError(f"All AI services failed ({names}): {last}")
             err.kind = getattr(last, "kind", "server")
             err.retry_after = getattr(last, "retry_after", None)
             err.retried = retried
