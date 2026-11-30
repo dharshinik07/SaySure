@@ -1286,11 +1286,12 @@
     card.classList.toggle("on", on);
     $("ai-state").textContent = on
       ? L("AI explanations are on") + `: ${names}.`
-      : L("Basic mode: SaySure explains using the document's own words. Connect a free AI key for fuller explanations and answers.");
+      : L("Basic mode: answers use the document's own words. Add a free AI key for fuller explanations.");
     $("open-ai").hidden = !aiInfo.can_edit;
     $("open-ai").textContent = L(on ? "Manage AI" : "Connect a free AI");
     if (!on && !aiInfo.can_edit) $("ai-state").textContent += " " + L("Whoever runs this SaySure can add a free Gemini or Groq key.");
-    card.hidden = false;
+    // Visitors don't need a list of services. Show the card only on the computer running SaySure, with no key yet.
+    card.hidden = on || !aiInfo.can_edit;
     $("ai-connected").innerHTML = aiInfo.services.map((x) =>
       `<li><span>${esc(x.label)}${x.resting_for_s ? ` (${esc(L("resting after an error"))})` : ""}</span>` +
       (aiInfo.can_edit ? `<button type="button" class="text-btn" data-remove="${esc(x.name)}">${esc(L("Remove"))}</button>` : "") + "</li>").join("");
