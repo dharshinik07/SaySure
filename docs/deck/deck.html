@@ -1,10 +1,11 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><title>SaySure: pitch deck</title>
+<link href="https://fonts.googleapis.com/css2?family=Courier+Prime:wght@400;700&family=Mukta:wght@400;600;700;800&display=swap" rel="stylesheet">
 <style>
 @page { size: 1280px 720px; margin: 0; }
-:root { --paper:#EDF1E8; --sheet:#FAFCF7; --ink:#1E2A5E; --ink2:#4B557E; --rule:#CBD3C4; --red:#B3261E; --redbg:#F8E3E0; --amber:#B97C08; --amberbg:#F7ECD2; --green:#2E7A4D; --greenbg:#DDEEE2; --chip:#DCE3F4; }
+:root { --paper:#E4E6DD; --sheet:#FBFAF4; --ink:#1D1B2C; --ink2:#4E4B60; --rule:#CFCFC2; --red:#B5301B; --redbg:#F6E1DB; --amber:#9A6300; --amberbg:#F6E7C2; --green:#276B4D; --greenbg:#DCEBE1; --chip:#E6E2F7; --violet:#3A2D8C; }
 * { box-sizing: border-box; margin: 0; }
-html, body { font-family: Inter, "DejaVu Sans", sans-serif; color: var(--ink); -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+html, body { font-family: Mukta, Inter, "DejaVu Sans", sans-serif; color: var(--ink); -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 .slide { width: 1280px; height: 720px; background: var(--paper); position: relative; overflow: hidden; page-break-after: always; padding: 64px 72px; display: flex; flex-direction: column; }
 .slide:last-child { page-break-after: auto; }
 .foot { position: absolute; left: 72px; right: 72px; bottom: 28px; display: flex; justify-content: space-between; font-size: 13px; color: var(--ink2); }
@@ -15,9 +16,9 @@ h2 { font-size: 20px; font-weight: 700; margin-bottom: 6px; }
 p, li { font-size: 18px; line-height: 1.5; color: var(--ink2); }
 .lead { font-size: 21px; color: var(--ink2); margin-top: 14px; max-width: 760px; }
 .cols { display: grid; gap: 40px; margin-top: 34px; flex: 1; min-height: 0; }
-.phone { width: 230px; border-radius: 30px; border: 7px solid var(--ink); overflow: hidden; background: #fff; box-shadow: 0 18px 40px rgba(30,42,94,.18); }
+.phone { width: 230px; border-radius: 30px; border: 7px solid var(--violet); overflow: hidden; background: #fff; box-shadow: 0 18px 40px rgba(58,45,140,.22); }
 .phone img { display: block; width: 100%; }
-.chip { display: inline-block; background: var(--chip); border-radius: 6px 6px 0 6px; padding: 1px 8px; font-size: 14px; font-weight: 700; color: var(--ink); }
+.chip { font-family: 'Courier Prime', monospace; display: inline-block; background: var(--chip); border-radius: 6px 6px 0 6px; padding: 1px 8px; font-size: 14px; font-weight: 700; color: var(--ink); }
 .sev { font-weight: 700; font-size: 14px; padding: 1px 8px; border-radius: 4px; }
 .sev.red { color: var(--red); background: var(--redbg); } .sev.amber { color:#8A5C00; background: var(--amberbg);} .sev.green { color: var(--green); background: var(--greenbg); }
 .rule-list { list-style: none; padding: 0; }
@@ -30,12 +31,12 @@ p, li { font-size: 18px; line-height: 1.5; color: var(--ink2); }
 </style></head><body>
 
 <!-- 1. Title -->
-<section class="slide" style="background: var(--ink); color: #fff; flex-direction: row; align-items: center; gap: 60px;">
+<section class="slide" style="background: var(--violet); color: #fff; flex-direction: row; align-items: center; gap: 60px;">
   <div style="flex:1">
     <svg viewBox="0 0 32 32" width="64" height="64" aria-hidden="true"><circle cx="16" cy="16" r="14" fill="none" stroke="#EDF1E8" stroke-width="1.6" stroke-dasharray="3 2.2"/><rect x="12.5" y="8" width="7" height="11" rx="3.5" fill="#EDF1E8"/><path d="M10 16a6 6 0 0 0 12 0M16 22v3" fill="none" stroke="#EDF1E8" stroke-width="2" stroke-linecap="round"/></svg>
     <div style="font-size: 92px; font-weight: 800; letter-spacing: -0.035em; margin-top: 18px;">SaySure</div>
-    <div style="font-size: 34px; font-weight: 600; color: #C9D2F2; margin-top: 4px;">Talk to your agreement.</div>
-    <p style="color:#C9D2F2; font-size: 20px; margin-top: 36px; max-width: 560px;">A voice-first way for anyone in India to understand what they're signing, with the clause behind every answer.</p>
+    <div style="font-size: 34px; font-weight: 600; color: #DCD6FF; margin-top: 4px;">Talk to your agreement.</div>
+    <p style="color:#DCD6FF; font-size: 20px; margin-top: 36px; max-width: 560px;">A voice-first way for anyone in India to understand what they're signing, with the clause behind every answer.</p>
     <p style="color:#9AA6D6; font-size: 16px; margin-top: 40px;">Team Code Nest · Build for Bharat, Round 2 · Theme: Everyday access for all</p>
   </div>
   <div class="phone" style="border-color:#EDF1E8; width: 270px;"><img src="m-upload.png" alt=""></div>
@@ -111,10 +112,10 @@ p, li { font-size: 18px; line-height: 1.5; color: var(--ink2); }
       <li><b>Only the document</b><span>Answers come from its clauses; every claim cites one.</span></li>
       <li><b>Checked before it's spoken</b><span>Each claim is verified against its clause; numbers must match exactly.</span></li>
       <li><b>Never guesses</b><span>Says "does not mention that"; asks which one when a question is ambiguous.</span></li>
-      <li><b>Flags what matters</b><span><span class="sev red">Red</span> <span class="sev amber">Amber</span> <span class="sev green">Green</span> per clause, with a lawyer nudge for guarantees and big amounts.</span></li>
+      <li><b>Flags what matters</b><span><span class="sev red">Serious</span> <span class="sev amber">Check this</span> <span class="sev green">Fine</span> per clause, with a lawyer nudge for guarantees and big amounts.</span></li>
       <li><b>Private by default</b><span>Aadhaar, PAN and phone numbers masked; document deleted when the session ends.</span></li>
     </ul>
-    <div style="border-radius: 14px; overflow: hidden; border: 1px solid var(--rule); box-shadow: 0 14px 34px rgba(30,42,94,.14); align-self: start;"><img src="d-loan.png" alt="" style="display:block; width:100%;"></div>
+    <div style="border-radius: 14px; overflow: hidden; border: 1px solid var(--rule); box-shadow: 0 14px 34px rgba(58,45,140,.16); align-self: start;"><img src="d-loan.png" alt="" style="display:block; width:100%;"></div>
   </div>
   <div class="foot"><span class="brand">SaySure</span><span>Trust</span></div>
 </section>
@@ -181,9 +182,9 @@ p, li { font-size: 18px; line-height: 1.5; color: var(--ink2); }
 </section>
 
 <!-- 9. Close -->
-<section class="slide" style="background: var(--ink); color: #fff; justify-content: center;">
+<section class="slide" style="background: var(--violet); color: #fff; justify-content: center;">
   <div style="font-size: 64px; font-weight: 800; letter-spacing: -0.03em; max-width: 1000px; line-height: 1.08;">Know what you're signing, before you sign it.</div>
-  <p style="color:#C9D2F2; font-size: 21px; margin-top: 28px; max-width: 820px;">Working today: spoken briefing, voice questions with read-back, cited answers, risk flags, obligations and reminders, in English, Tamil and Hindi. Plus role-based risks, a comprehension check, version compare, consented sharing and recorded spoken agreements. Runs with no keys, falls back when AI is down, and is tested with 241 automated tests and 81 browser checks.</p>
+  <p style="color:#DCD6FF; font-size: 21px; margin-top: 28px; max-width: 820px;">Working today: spoken briefing, voice questions with read-back, cited answers, risk flags, obligations and reminders, in English, Tamil and Hindi. Plus role-based risks, a comprehension check, version compare, consented sharing and recorded spoken agreements. Runs with no keys, falls back when AI is down, and is tested with 326 automated tests and 99 browser checks.</p>
   <p style="color:#9AA6D6; font-size: 17px; margin-top: 40px;">Next: real agreements for evaluation (50–100), Kannada, pilot partners.</p>
   <p style="color:#EDF1E8; font-size: 22px; font-weight: 700; margin-top: 56px;">SaySure · Team Code Nest</p>
 </section>
