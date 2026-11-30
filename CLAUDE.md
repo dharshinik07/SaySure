@@ -22,5 +22,6 @@ Read `CLAUDE_CODE_HANDOVER.md` before changing anything. It holds the full conte
 
 ## Commands
 - Run: `cd backend && uvicorn app.main:app --port 8000`, then open http://localhost:8000 in Chrome or Edge.
-- Tests: 326 pytest (3 OCR tests skip without Tesseract) and 99 Playwright checks, as of 30 Nov 2026.
+- Tests: 329 pytest (3 OCR tests skip without Tesseract) and 103 Playwright checks, as of 30 Nov 2026 (Windows run).
+- Windows: server logs in e2e go to a temp file; deck screenshots: `python scripts/deck_shots.py --url http://127.0.0.1:8000`.
 - Settings: see `.env.example`.

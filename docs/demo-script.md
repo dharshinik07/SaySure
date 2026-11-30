@@ -21,8 +21,8 @@
 | 2:55–3:00 | Point at the status line under the mic | "It runs with no keys at all, and gets smarter with a free AI key. SaySure: hear what you're signing." |
 
 **If you run long, cut:** the Tamil step (keep a 3-second flash of the language switch) or the role step.
-**Optional 5-second extras:** **Quick check** in the player; the calendar button in *What you owe*; **Compare with
-another version** with the rental sample (it offers "Use our sample: rental agreement, version 2").
+**Optional 5-second extras:** **Quick check** in the player; the calendar button in *What you owe*; **Compare
+versions** with the rental sample (it offers "Use our sample: rental agreement, version 2").
 
 **What to avoid on camera:** don't promise legal advice ("SaySure explains; it is not legal advice"). Don't claim
 AI was used if the badge says *Basic mode*.

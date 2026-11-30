@@ -684,3 +684,38 @@ These are the user's own words, lightly trimmed; they define the bar.
   breaking existing tests."*
 - *"I am migrating this project… I do NOT want to lose any of the work, context, ideas, instructions, decisions,
   progress, or implementation details."*
+
+---
+
+## 10. Addendum: Claude Code session, 30 Nov 2026 (14:00–15:45 IST, on the user's Windows machine)
+
+Everything below was run and checked on Windows 11, Python 3.14, Chromium via Playwright.
+
+**Environment notes**
+- The C: drive was full (0 MB). With the user's OK, `conda clean --all` freed ~2 GB. The virtualenv lives on
+  `D:\saysure-work\venv` (not in the repo). Use it, or make a fresh one per the README.
+- No AI key was ever present on this machine, so **AI mode is still verified only against fakes.**
+
+**Fixed**
+- e2e on Windows: the harness piped each server's stderr and never read it; Windows' small pipe buffer filled,
+  the server blocked on a log write and `/api/health` hung (D21/D22 failed). Logs now go to a temp file.
+  Screenshot dir defaults to the OS temp dir.
+- Problems are no longer spoken (quiz, calendar and ask errors); only a blocked mic is said aloud.
+- `/` and `/static/*` send `Cache-Control: no-cache` (a stale stylesheet was served after an edit).
+- Genre: a cover that says "A Project Report" / "Research Paper" / "Minutes of the meeting" wins.
+- `.gitattributes` marks PDFs and images binary (autocrlf was about to touch a PDF).
+
+**Built**
+- The player shows answers too (`data-mode="answer"`: deeper ink, question typed above, sentence ink-in,
+  "Short briefing" returns to the briefing). A finished answer rests on its headline sentence.
+- The paper: stamps float beside the text, narrower gutter, pulsing seal on the spoken clause, a margin map of
+  stamped clauses (`#paper-rail`, tap to jump).
+- Hero: highlighter draws across the legal phrase, then a rubber stamp presses onto the sheet.
+- Phones: compact dock, answer scrolls into view above it, samples before the example on the upload screen.
+- Fourth sample `frontend/samples/project_report.pdf` (fictional names; generator in `make_samples.py`).
+- Browser-speech privacy note on the upload screen (Tamil/Hindi translated).
+- `backend/scripts/deck_shots.py` retakes every deck screenshot and reprints the deck PDF.
+- `docs/demo-script.md` rewritten to the current UI; README stale lines fixed.
+
+**Still open (needs the user)**: live AI check with a Gemini/Groq key; create the public GitHub repo and push;
+record the video; optional Render deploy. See README "Submission checklist".

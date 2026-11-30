@@ -13,21 +13,27 @@ page as proof. SaySure explains; it is not legal advice.
 SaySure is designed like an interpreter's desk with an Indian stamp-paper agreement on it, not a dashboard.
 On a laptop there are three panes: **the paper** (the original document in typewriter type, with rubber-stamp
 "Serious" / "Check" marks on risky clauses), **the briefing player** in violet stamp-ink, and **the conversation**
-with a seal-shaped mic. While SaySure speaks, the clause it is explaining lights up on the paper; when it answers,
-the cited clause is brought into view. Every clause on the paper has **Explain this**. On a phone the paper opens as
-a sheet from **See the paper**. The upload screen shows a live example of a legal line turned into plain words.
+with a seal-shaped mic. While SaySure speaks, the clause it is explaining lights up on the paper with a pulsing
+seal in the margin; when it answers, the cited clause flashes. A **margin map** on the paper's edge marks every
+stamped clause (tap a mark to jump there) and shows where the spoken line is. The violet player always shows what
+SaySure is saying now: the briefing, or, in deeper ink with your question typed above it, **your answer**.
+Every clause on the paper has **Explain this**. On a phone the paper opens as a sheet from **See the paper**. The
+upload screen shows a live example: a highlighter draws across a legal line, a rubber stamp lands on it, and the
+plain-words version appears.
 Fonts: Mukta / Mukta Malar (Latin, Tamil, Devanagari) and Courier Prime, from Google Fonts, with system fallbacks offline.
 
 ## The core voice flow (works end to end)
 
-1. **Upload** a PDF or photo, or tap one of three built-in samples. A reading screen shows real
+1. **Upload** a PDF or photo, or tap one of four built-in samples (PG rental, internship offer, shop loan, and a
+   project report that is not an agreement). A reading screen shows real
    progress: pages read, clauses found (or sections, for documents without numbered clauses), and risks checked.
 2. **SaySure starts talking by itself.** A "now speaking" player shows each sentence in large type with
    its clause chip ("Clause 3.1, p. 1") while it is spoken. Key amounts light up, and the written transcript
    highlights along. Controls: play/pause, previous/next sentence and **Slower**. Tap any sentence to replay from it.
 3. **Ask out loud.** Tap the mic. Numbers, amounts and dates are **read back first** ("I heard four months.
    Is that right?"). Answer by saying "yes"/"no" (also "haan", "aama", "illa", "nahi") or tap.
-4. The answer is spoken sentence by sentence and highlighted, with clause chips that open the exact text.
+4. The answer is spoken sentence by sentence on the player and in the conversation, with clause chips that open
+   the exact text. On a phone the answer card scrolls into view above the mic.
    If the document doesn't cover it: "This agreement does not mention that." Ambiguous questions get tappable
    choices (AI mode). Serious clauses get a "consider speaking to a lawyer" prompt.
 5. Say "skip to payment terms", "read clause 6.3 slowly", "next clause", "go back", "repeat that" or "stop".
@@ -241,8 +247,9 @@ Settings: `LOG_LEVEL`, `TRUST_PROXY` (use `X-Forwarded-For` for rate limits; def
 ```bash
 cd backend
 pip install -r requirements-dev.txt && playwright install chromium
-pytest                              # 326 unit + API tests (3 OCR tests skip without Tesseract)
-python -m tests.e2e.run_e2e         # 99 browser checks through the running app (both modes)
+pytest                              # 329 unit + API tests (3 OCR tests skip without Tesseract)
+python -m tests.e2e.run_e2e         # 103 browser checks through the running app (both modes)
+python scripts/deck_shots.py --url http://127.0.0.1:8000   # retake deck screenshots + reprint the deck PDF
 python scripts/eval_extraction.py   # risk-flag / extraction evaluation vs. gold labels
 ```
 
@@ -368,7 +375,9 @@ Every requirement in *SaySure – Existing Technologies, Gaps and Build Blueprin
 
 ## Submission checklist (Round 2)
 
-- [x] Code on GitHub, public, **starts without any secret keys** (basic mode)
-- [ ] YouTube demo, up to 3 minutes (script in `docs/demo-script.md`)
-- [x] Pitch deck PDF: `docs/SaySure-pitch-deck.pdf` (source: `docs/deck/deck.html`)
-- [ ] Live link (optional): Render blueprint included
+- [ ] Code on GitHub, public, **starts without any secret keys** (basic mode). The repo is ready (no keys, no
+      `.env`, no virtualenvs or caches tracked); it still has to be created on GitHub and pushed.
+- [ ] YouTube demo, up to 3 minutes (shot list matched to the current UI: `docs/demo-script.md`)
+- [x] Pitch deck PDF: `docs/SaySure-pitch-deck.pdf` (source: `docs/deck/deck.html`; screenshots retaken 30 Nov
+      from the current UI with `backend/scripts/deck_shots.py`)
+- [ ] Live link (optional): Render blueprint included (`render.yaml`); not deployed yet
