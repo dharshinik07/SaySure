@@ -22,7 +22,7 @@ Read `CLAUDE_CODE_HANDOVER.md` before changing anything. It holds the full conte
 
 ## Commands
 - Run: `cd backend && uvicorn app.main:app --port 8000`, then open http://localhost:8000 in Chrome or Edge.
-- Tests: 351 pytest (3 OCR tests skip without Tesseract) and 105 Playwright checks, as of 30 Nov 2026 (Windows run).
+- Tests: 351 pytest (3 OCR tests skip without Tesseract) and 108 Playwright checks, as of 30 Nov 2026 (Windows run).
 - Windows: server logs in e2e go to a temp file; deck screenshots: `python scripts/deck_shots.py --url http://127.0.0.1:8000`.
 - Settings: see `.env.example`. Tests blank every AI key, so a developer's `.env` never makes them call a real service.
 - Live AI: verified with Gemini on 30 Nov 2026 (see README Limitations and the handover addendum).

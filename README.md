@@ -253,7 +253,7 @@ Settings: `LOG_LEVEL`, `TRUST_PROXY` (use `X-Forwarded-For` for rate limits; def
 cd backend
 pip install -r requirements-dev.txt && playwright install chromium
 pytest                              # 351 unit + API tests (3 OCR tests skip without Tesseract)
-python -m tests.e2e.run_e2e         # 105 browser checks through the running app (both modes)
+python -m tests.e2e.run_e2e         # 108 browser checks through the running app (both modes)
 python scripts/deck_shots.py --url http://127.0.0.1:8000   # retake deck screenshots + reprint the deck PDF
 python scripts/eval_extraction.py   # risk-flag / extraction evaluation vs. gold labels
 ```

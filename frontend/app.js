@@ -41,7 +41,13 @@
   }
 
   function show(screen) {
-    for (const id of ["screen-upload", "screen-reading", "screen-main"]) $(id).hidden = id !== screen;
+    for (const id of ["screen-upload", "screen-reading", "screen-main"]) {
+      const el = $(id);
+      const was = el.hidden;
+      el.hidden = id !== screen;
+      if (id === screen && was) { el.classList.remove("arrive"); void el.offsetWidth; el.classList.add("arrive"); }   // replay the entrance
+    }
+    if (screen === "screen-main") requestAnimationFrame(moveTabMark);   // measured once the desk is visible
     $("dock").hidden = screen !== "screen-main";
     $("end-session").hidden = screen !== "screen-main";
     document.body.classList.toggle("wide", screen === "screen-main");
@@ -855,7 +861,18 @@
       $(`tab-${t}`).setAttribute("aria-selected", String(t === name));
       $(`panel-${t}`).hidden = t !== name;
     }
+    moveTabMark();
   }
+  // The violet underline slides to the chosen tab
+  function moveTabMark() {
+    const bar = $("screen-main").querySelector(".tabs");
+    const on = bar.querySelector('[aria-selected="true"]');
+    if (!on || !on.offsetWidth) return;
+    bar.style.setProperty("--tab-x", `${on.offsetLeft}px`);
+    bar.style.setProperty("--tab-w", `${on.offsetWidth}px`);
+    bar.classList.add("slide");
+  }
+  addEventListener("resize", moveTabMark);
   for (const t of TABS) $(`tab-${t}`).addEventListener("click", () => selectTab(t));
   $("screen-main").querySelector(".tabs").addEventListener("keydown", (e) => {
     if (!["ArrowLeft", "ArrowRight"].includes(e.key)) return;
