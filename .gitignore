@@ -8,3 +8,8 @@ node_modules/
 .DS_Store
 backend/saved/
 .claude/
+
+# Local working notes (kept on this computer, not published)
+CLAUDE.md
+CLAUDE_CODE_HANDOVER.md
+CLAUDE_CODE_CONTINUATION_PROMPT.md
