@@ -315,6 +315,7 @@
 
   // ---------- main ----------
   function renderMain() {
+    setStatus($("mic-status"), "");   // a message about the last document does not belong to this one
     updateStatus();
     const d = state.doc;
     const type = state.analysis.document_type;
@@ -522,10 +523,13 @@
   // Switching language re-makes the briefing in that language and carries on from the same point.
   window.Lang?.onChange(async (code) => {
     if (!state.sid || !state.briefing) return;
+    const sid = state.sid;
     try {
-      const r = await api(`/api/sessions/${state.sid}/language`, {
+      const r = await api(`/api/sessions/${sid}/language`, {
         method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ language: code }),
       });
+      // the session may have ended (or another document opened) while the briefing was being re-made
+      if (state.sid !== sid || !state.doc) return;
       const resumeAt = applyAnalysis(r);
       renderMain();
       window.Lang.apply();

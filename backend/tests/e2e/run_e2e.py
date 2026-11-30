@@ -423,7 +423,14 @@ def main() -> int:
             check("D19 switching to Hindi mid-session re-makes the briefing",
                   lambda: expect(page.locator("#panel-briefing")).to_contain_text("यह एक किराया अनुबंध लगता है।", timeout=8000))
             page.screenshot(path=shots / "10-hindi.png", full_page=True)
+            # Seen in a recorded demo: switch language, then End session before the new briefing arrives
             page.select_option("#language", "en")
+            page.get_by_role("button", name="End session").click()
+            page.wait_for_timeout(2500)
+            page.get_by_role("button", name="PG rental agreement").click()
+            expect(page.locator("#player")).to_be_visible(timeout=15000)
+            check("D19b ending a session mid language switch leaves no stray error",
+                  lambda: expect(page.locator("#mic-status")).not_to_contain_text("Cannot read"))
             page.get_by_role("button", name="End session").click()
 
             # ================= B. AI mode (scripted test provider) =================
