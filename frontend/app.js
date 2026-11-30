@@ -67,8 +67,14 @@
     for (const [k, v] of Object.entries(labels)) step(k, "pending", v);
   }
 
+  const READABLE = /\.(pdf|jpe?g|png|webp|tiff?)$/i;
   async function upload(file) {
     if (!file) return;
+    if (!READABLE.test(file.name || "") && !/^(application\/pdf|image\/)/.test(file.type || "")) {
+      setStatus($("upload-status"), L("SaySure reads PDFs and photos (JPG, PNG). For text, use Paste text."), true);
+      $("drop").classList.remove("shake"); void $("drop").offsetWidth; $("drop").classList.add("shake");
+      return;
+    }
     if (file.size > 20 * 1024 * 1024) { setStatus($("upload-status"), "That file is larger than 20 MB. Try a smaller PDF.", true); return; }
     const fd = new FormData();
     fd.append("file", file);
@@ -141,17 +147,30 @@
       if (open) $(form).querySelector("textarea, input").focus();
     });
   }
+  // Problems with what was typed are shown right here, next to the field: no trip to the reading screen.
+  function fieldProblem(field, msg) {
+    setStatus($("upload-status"), L(msg), true);
+    field.classList.remove("shake"); void field.offsetWidth; field.classList.add("shake");
+    field.setAttribute("aria-invalid", "true");
+    field.focus();
+  }
+  for (const id of ["paste-text", "link-url"]) {
+    $(id).addEventListener("input", () => { $(id).removeAttribute("aria-invalid"); setStatus($("upload-status"), ""); });
+  }
   $("paste-form").addEventListener("submit", (e) => {
     e.preventDefault();
     const text = $("paste-text").value.trim();
-    if (!text) return;
+    if (!text) return fieldProblem($("paste-text"), "Paste the agreement or terms first.");
+    if (text.split(/\s+/).length < 8) return fieldProblem($("paste-text"), "That text is too short to explain. Paste the full agreement or terms.");
     const fd = new FormData(); fd.append("text", text);
     submitSource(fd, "Pasted text");
   });
   $("link-form").addEventListener("submit", (e) => {
     e.preventDefault();
-    const url = $("link-url").value.trim();
-    if (!url) return;
+    let url = $("link-url").value.trim();
+    if (!url) return fieldProblem($("link-url"), "Type or paste a link first.");
+    if (!/^https?:\/\//i.test(url) && /^[\w-]+(\.[\w-]+)+(\/|$)/.test(url)) url = `https://${url}`;   // "example.com/terms"
+    if (!/^https?:\/\/[^\s/]+\.[^\s]+/i.test(url)) return fieldProblem($("link-url"), "Use a link that starts with http:// or https://.");
     const fd = new FormData(); fd.append("url", url);
     submitSource(fd, url);
   });
@@ -1051,6 +1070,11 @@
     Object.assign(state, { sid: null, doc: null, analysis: null, briefing: null, timeline: null, mode: null, notice: null,
                            current: null, aiDown: false, answering: null, brief: { index: 0, active: false, done: false } });
     $("log").innerHTML = "";
+    // a clean desk for the next document: close the paste and link forms, empty them
+    for (const [btn, form] of [["show-paste", "paste-form"], ["show-link", "link-form"]]) {
+      $(form).hidden = true; $(btn).setAttribute("aria-expanded", "false");
+    }
+    $("paste-text").value = ""; $("link-url").value = "";
     setStatus($("upload-status"), "Session ended. Your document has been deleted from this session.");
     $("tab-changes").hidden = true;
     renderSaved();

@@ -127,6 +127,8 @@ a.primary.disabled { opacity: .45; pointer-events: none; }
                                       font-family: var(--f-type); font-size: 0.95rem; }
 .alt-form textarea:focus, .alt-form input:focus { border-color: var(--violet); outline: none; box-shadow: 0 0 0 3px var(--violet-wash); }
 .alt-form button { justify-self: start; }
+.alt-form [aria-invalid="true"] { border-color: var(--red); box-shadow: 0 0 0 3px var(--red-wash); }
+.shake { animation: nudge .45s ease-in-out; }
 
 /* Phones and narrow tablets: samples right after the upload options, the example after them */
 @media (max-width: 979.98px) {

@@ -39,6 +39,11 @@
     "Reading the photo privately on this server. This can take up to a minute.":
       ["புகைப்படத்தை இந்தச் சர்வரிலேயே தனிப்பட்ட முறையில் படிக்கிறோம். ஒரு நிமிடம் வரை ஆகலாம்.",
        "फ़ोटो को इसी सर्वर पर निजी तौर पर पढ़ा जा रहा है। इसमें एक मिनट तक लग सकता है।"],
+    "Paste the agreement or terms first.": ["முதலில் ஒப்பந்தத்தையோ விதிமுறைகளையோ ஒட்டுங்கள்.", "पहले अनुबंध या शर्तें चिपकाएँ।"],
+    "That text is too short to explain. Paste the full agreement or terms.": ["விளக்க இந்த உரை மிகச் சிறியது. முழு ஒப்பந்தத்தையும் ஒட்டுங்கள்.", "समझाने के लिए यह टेक्स्ट बहुत छोटा है। पूरा अनुबंध चिपकाएँ।"],
+    "Type or paste a link first.": ["முதலில் ஒரு இணைப்பைத் தட்டச்சு செய்யுங்கள் அல்லது ஒட்டுங்கள்.", "पहले एक लिंक लिखें या चिपकाएँ।"],
+    "Use a link that starts with http:// or https://.": ["http:// அல்லது https:// என்று தொடங்கும் இணைப்பைப் பயன்படுத்துங்கள்.", "http:// या https:// से शुरू होने वाला लिंक दें।"],
+    "SaySure reads PDFs and photos (JPG, PNG). For text, use Paste text.": ["SaySure PDF-களையும் புகைப்படங்களையும் (JPG, PNG) படிக்கும். உரைக்கு 'Paste text' பயன்படுத்துங்கள்.", "SaySure PDF और फ़ोटो (JPG, PNG) पढ़ता है। टेक्स्ट के लिए 'Paste text' इस्तेमाल करें।"],
     "Your answer": ["உங்கள் பதில்", "आपका जवाब"],
     "Not in the document": ["ஆவணத்தில் இல்லை", "दस्तावेज़ में नहीं"],
     "Spoken answer": ["சொல்லப்படும் பதில்", "बोला गया जवाब"],

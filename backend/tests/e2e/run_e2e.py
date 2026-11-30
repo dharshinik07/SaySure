@@ -267,7 +267,22 @@ def main() -> int:
             expect(page.locator("#screen-upload")).to_be_visible()
 
             page.set_input_files("#file", files=[{"name": "notes.txt", "mimeType": "text/plain", "buffer": b"hello"}])
-            check("A29 unsupported file: clear message and a way back",
+            check("A29a a text file is stopped on the upload screen with a clear message",
+                  lambda: (expect(page.locator("#screen-upload")).to_be_visible(),
+                           expect(page.locator("#upload-status")).to_contain_text("reads PDFs and photos")))
+            page.click("#show-paste")
+            page.get_by_role("button", name="Explain this text").click()
+            check("A29b an empty paste is explained next to the box, not ignored",
+                  lambda: (expect(page.locator("#upload-status")).to_contain_text("Paste the agreement or terms first"),
+                           expect(page.locator("#paste-text")).to_have_attribute("aria-invalid", "true")))
+            page.click("#show-link")
+            page.fill("#link-url", "not a link")
+            page.get_by_role("button", name="Explain this page").click()
+            check("A29c a link that isn't one is explained next to the box",
+                  lambda: expect(page.locator("#upload-status")).to_contain_text("http:// or https://"))
+            page.click("#show-link")
+            page.set_input_files("#file", files=[{"name": "junk.pdf", "mimeType": "application/pdf", "buffer": b"\x00\x01 not a pdf"}])
+            check("A29 unreadable file: clear message and a way back",
                   lambda: (expect(page.locator("#reading-status")).to_contain_text("Upload a PDF or a photo"),
                            expect(page.get_by_role("button", name="Choose a different file")).to_be_visible()))
             page.get_by_role("button", name="Choose a different file").click()

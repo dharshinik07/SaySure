@@ -77,12 +77,12 @@
               <span class="ai-read-note">The image goes to the AI service as it is, so names and numbers on it are not hidden. Leave it off to read privately on this server.</span>
               <span class="ai-read-service" id="ai-read-service" data-no-i18n></span></span>
           </label>
-          <form id="paste-form" class="alt-form" hidden>
+          <form id="paste-form" class="alt-form" hidden novalidate>
             <label for="paste-text" class="visually-hidden">Paste the agreement or terms</label>
             <textarea id="paste-text" rows="6" placeholder="Paste the agreement, policy or terms here"></textarea>
             <button class="primary small">Explain this text</button>
           </form>
-          <form id="link-form" class="alt-form" hidden>
+          <form id="link-form" class="alt-form" hidden novalidate>
             <label for="link-url" class="visually-hidden">Link to terms or a policy</label>
             <input id="link-url" type="url" inputmode="url" placeholder="https://example.com/terms">
             <button class="primary small">Explain this page</button>
