@@ -22,6 +22,13 @@ def test_security_headers():
     assert api.headers["cache-control"] == "no-store" and len(api.headers["x-request-id"]) == 12
 
 
+def test_app_files_are_revalidated_so_a_redeploy_is_seen():
+    c = TestClient(app)
+    assert c.get("/").headers["cache-control"] == "no-cache"
+    css = c.get("/static/styles.css")
+    assert css.status_code == 200 and css.headers["cache-control"] == "no-cache"
+
+
 def _mini(per=1000, heavy=1000):
     if True:
         async def ok(request):

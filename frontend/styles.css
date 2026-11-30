@@ -119,6 +119,14 @@ a.primary.disabled { opacity: .45; pointer-events: none; }
 .alt-form textarea:focus, .alt-form input:focus { border-color: var(--violet); outline: none; box-shadow: 0 0 0 3px var(--violet-wash); }
 .alt-form button { justify-self: start; }
 
+/* Phones and narrow tablets: samples right after the upload options, the example after them */
+@media (max-width: 979.98px) {
+  .upload:not([hidden]) { display: flex; flex-direction: column; }
+  .upload .hero { display: contents; }
+  .hero-copy { order: 0; } .samples { order: 1; margin-top: 2rem; } .demo { order: 2; margin-top: 2.5rem; }
+  .saved { order: 3; } .upload-foot { order: 4; }
+}
+
 /* The transformation, shown */
 .demo { margin: 0; position: relative; display: grid; gap: 1rem; padding: 0.5rem 0 0; }
 .demo-sheet { position: relative; background: var(--sheet); border: 1px solid var(--rule); border-radius: 4px; padding: 1.6rem 1.7rem 1.5rem;
@@ -540,6 +548,7 @@ body.is-speaking .pc.lit .pc-id::after { animation: speak-dot 1.2s ease-in-out i
 @media (prefers-reduced-motion: reduce) { .ask.nudge { animation: none; } }
 .confirm { grid-area: confirm; min-width: 0; overflow-wrap: anywhere; background: var(--sheet); border: 2px solid var(--violet); border-radius: 4px; padding: 0.75rem 1rem; }
 .confirm p { margin: 0 0 0.5rem; font-size: var(--s-1); font-weight: 600; }
+.confirm .heard { display: block; margin-bottom: 0.2rem; font-family: var(--f-type); font-size: var(--s--1); font-weight: 400; color: var(--ink-2); }
 .confirm-actions { display: flex; gap: 0.5rem; align-items: center; }
 
 /* ---------- Layouts ---------- */

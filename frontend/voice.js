@@ -491,7 +491,9 @@
   function editText(text) { stop(); $("ask-input").value = text; $("ask-input").focus(); }
   function confirmHeard(text, prompt) {
     pending = text;
-    $("confirm-text").textContent = `“${text}” ${prompt}`;
+    const ct = $("confirm-text");   // what was heard, typed; then the read-back question in large type
+    ct.replaceChildren(Object.assign(document.createElement("span"), { className: "heard", textContent: `“${text}”` }),
+                       document.createTextNode(prompt));
     $("confirm").hidden = false;
     speak(`${prompt} ${L("Say yes, or no.")}`);
     $("confirm-yes").onclick = () => { closeConfirm(); stop(); window.SaySure.ask(text); };

@@ -971,7 +971,7 @@
           quiet();
           if (!mine()) return;
           state.answering.done = true;
-          setPlayIcon(false);
+          showAnswerPart(0, false);   // rest on the headline answer, not on its last line
           document.querySelectorAll("[data-bar]").forEach((b) => (b.className = "done"));
         },
         onStop: () => { quiet(); if (mine()) setPlayIcon(false); },

@@ -115,6 +115,9 @@ class ProductionMiddleware:
                     extra.append((b"content-security-policy", CSP.encode()))
                 if path.startswith("/api/"):
                     extra.append((b"cache-control", b"no-store"))
+                elif path == "/" or path.startswith("/static/"):
+                    # revalidate (cheap 304s via ETag) so a redeploy never leaves an old script or stylesheet running
+                    extra.append((b"cache-control", b"no-cache"))
                 if https:
                     extra.append((b"strict-transport-security", b"max-age=31536000; includeSubDomains"))
                 existing = {k.lower() for k, _ in headers}
