@@ -5,19 +5,24 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>SaySure: talk to your agreement</title>
   <meta name="description" content="Hear what your agreement says, what you must pay, and what to watch out for, with the clause that proves each point.">
-  <meta name="theme-color" content="#1E2A5E">
+  <meta name="theme-color" content="#3A2D8C">
   <link rel="manifest" href="/static/manifest.webmanifest">
   <link rel="icon" href="/static/icon.svg" type="image/svg+xml">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:ital,wght@0,400;0,700;1,400&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Courier+Prime:ital,wght@0,400;0,700;1,400&family=Mukta:wght@400;500;600;700;800&family=Mukta+Malar:wght@400;600;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="/static/styles.css">
 </head>
 <body>
   <header class="bar">
     <a class="brand" href="/" aria-label="SaySure home">
-      <svg viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="16" r="14" fill="none" stroke="currentColor" stroke-width="2" stroke-dasharray="3 2.2"/><rect x="12.5" y="8" width="7" height="11" rx="3.5" fill="currentColor"/><path d="M10 16a6 6 0 0 0 12 0M16 22v3" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
-      SaySure
+      <svg class="brand-seal" viewBox="0 0 40 40" aria-hidden="true">
+        <circle cx="20" cy="20" r="18" fill="none" stroke="currentColor" stroke-width="2"/>
+        <circle cx="20" cy="20" r="14" fill="none" stroke="currentColor" stroke-width="1" stroke-dasharray="1.6 1.8"/>
+        <rect x="16.4" y="10.5" width="7.2" height="12" rx="3.6" fill="currentColor"/>
+        <path d="M13.5 19a6.5 6.5 0 0 0 13 0M20 25.5v3.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+      </svg>
+      <span class="brand-word">SaySure</span>
     </a>
     <span class="bar-actions">
       <label for="language" class="visually-hidden">Language</label>
@@ -26,106 +31,186 @@
         <option value="ta">தமிழ்</option>
         <option value="hi">हिन्दी</option>
       </select>
-      <button id="open-help" class="text-btn">Get help</button>
-      <button id="end-session" class="text-btn" hidden>End session</button>
+      <button id="open-help" class="bar-link">Get help</button>
+      <button id="end-session" class="bar-link bar-end" hidden>End session</button>
     </span>
   </header>
-  <p class="disclaimer">SaySure explains what your documents and agreements say. It is not legal advice.</p>
 
   <main id="app">
-    <!-- Upload -->
-    <section id="screen-upload" class="screen" aria-labelledby="upload-title">
-      <h1 id="upload-title">Talk to your agreement.</h1>
-      <p class="lede">Upload a rental agreement, offer letter, loan or policy. SaySure reads it out to you in plain words: what you pay, what you must do and what to watch out for. Then just ask, out loud. Every answer shows the clause it came from.</p>
-      <label class="drop" id="drop">
-        <input id="file" type="file" accept="application/pdf,.pdf,image/*">
-        <span class="drop-main">Choose a PDF</span>
-        <span class="drop-sub">or drop it here. Photos of paper agreements work too.</span>
-      </label>
-      <div class="alt-inputs">
-        <label class="alt-btn"><input id="camera" type="file" accept="image/*" capture="environment">Take a photo</label>
-        <button type="button" class="alt-btn" id="show-paste" aria-expanded="false">Paste text</button>
-        <button type="button" class="alt-btn" id="show-link" aria-expanded="false">Use a link</button>
-        <button type="button" class="alt-btn" id="open-record">Record a conversation</button>
-      </div>
-      <p id="ocr-note" class="ocr-note" role="note" hidden></p>
-      <div id="ai-card" class="ai-card" hidden>
-        <p id="ai-state"></p>
-        <button type="button" id="open-ai" class="alt-btn" hidden>Connect a free AI</button>
-      </div>
-      <form id="paste-form" class="alt-form" hidden>
-        <label for="paste-text" class="visually-hidden">Paste the agreement or terms</label>
-        <textarea id="paste-text" rows="6" placeholder="Paste the agreement, policy or terms here"></textarea>
-        <button class="primary small">Explain this text</button>
-      </form>
-      <form id="link-form" class="alt-form" hidden>
-        <label for="link-url" class="visually-hidden">Link to terms or a policy</label>
-        <input id="link-url" type="url" inputmode="url" placeholder="https://example.com/terms">
-        <button class="primary small">Explain this page</button>
-      </form>
-      <div class="samples">
-        <p class="samples-label">No agreement handy? Try one of ours:</p>
-        <div class="sample-row">
-          <button class="sample" data-sample="rental_agreement.pdf"><b>PG rental agreement</b><span>Chennai, 3 pages</span></button>
-          <button class="sample" data-sample="internship_offer.pdf"><b>Internship offer</b><span>With a service bond</span></button>
-          <button class="sample" data-sample="business_loan.pdf"><b>Shop loan</b><span>With a personal guarantee</span></button>
+    <!-- Upload: say what it does by showing it -->
+    <section id="screen-upload" class="screen upload" aria-labelledby="upload-title">
+      <div class="hero">
+        <div class="hero-copy">
+          <h1 id="upload-title">Hear what you're signing.</h1>
+          <p class="lede">Give SaySure any agreement or document. It explains it out loud in plain words, in English, தமிழ் or हिन्दी, answers whatever you ask, and shows you the exact line behind every answer.</p>
+          <label class="drop" id="drop">
+            <input id="file" type="file" accept="application/pdf,.pdf,image/*">
+            <span class="drop-seal" aria-hidden="true">
+              <svg viewBox="0 0 120 120">
+                <defs><path id="ring-path" d="M60,60 m-47,0 a47,47 0 1,1 94,0 a47,47 0 1,1 -94,0"/></defs>
+                <circle cx="60" cy="60" r="56" fill="none" stroke="currentColor" stroke-width="2.5"/>
+                <circle cx="60" cy="60" r="38" fill="none" stroke="currentColor" stroke-width="1.2"/>
+                <text class="ring-text"><textPath href="#ring-path" startOffset="0">DROP · A · DOCUMENT · TO · HEAR · IT · EXPLAINED ·</textPath></text>
+                <path d="M47 46h18l8 8v22H47z" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linejoin="round"/>
+                <path d="M65 46v8h8M53 62h14M53 69h10" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/>
+              </svg>
+            </span>
+            <span class="drop-text">
+              <span class="drop-main">Choose a PDF or photo</span>
+              <span class="drop-sub">or drop it here. Scans and phone photos of paper work too.</span>
+            </span>
+          </label>
+          <div class="alt-inputs" aria-label="Other ways to add a document">
+            <label class="alt-btn"><input id="camera" type="file" accept="image/*" capture="environment">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3v11H4z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><circle cx="12" cy="13" r="3.5" fill="none" stroke="currentColor" stroke-width="1.8"/></svg>Take a photo</label>
+            <button type="button" class="alt-btn" id="show-paste" aria-expanded="false">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 4h8v3H8zM6 6H5v15h14V6h-1M8 12h8M8 16h5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>Paste text</button>
+            <button type="button" class="alt-btn" id="show-link" aria-expanded="false">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>Use a link</button>
+            <button type="button" class="alt-btn" id="open-record">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="12" cy="12" r="3.5" fill="currentColor"/></svg>Record a conversation</button>
+          </div>
+          <form id="paste-form" class="alt-form" hidden>
+            <label for="paste-text" class="visually-hidden">Paste the agreement or terms</label>
+            <textarea id="paste-text" rows="6" placeholder="Paste the agreement, policy or terms here"></textarea>
+            <button class="primary small">Explain this text</button>
+          </form>
+          <form id="link-form" class="alt-form" hidden>
+            <label for="link-url" class="visually-hidden">Link to terms or a policy</label>
+            <input id="link-url" type="url" inputmode="url" placeholder="https://example.com/terms">
+            <button class="primary small">Explain this page</button>
+          </form>
+          <p id="upload-status" class="status" role="status" aria-live="polite"></p>
         </div>
+
+        <!-- The transformation, shown: what the paper says, and what SaySure tells you -->
+        <figure class="demo" id="demo" aria-label="Example of what SaySure does" data-no-i18n>
+          <div class="demo-sheet">
+            <div class="demo-head"><span class="demo-doc" id="demo-doc">Rental agreement</span><span class="demo-clause" id="demo-clause">Clause 6.3</span></div>
+            <p class="demo-legal" id="demo-legal">If the Tenant leaves during the lock-in period, the Tenant <mark>forfeits two months' rent</mark> from the deposit.</p>
+          </div>
+          <div class="demo-voice" aria-hidden="true">
+            <span class="wave"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span>
+          </div>
+          <figcaption class="demo-said">
+            <span class="demo-label">SaySure says</span>
+            <span class="demo-plain" id="demo-plain">Leave before 6 months and you lose Rs. 25,000 of your deposit.</span>
+          </figcaption>
+          <div class="demo-dots" role="group" aria-label="Examples">
+            <button type="button" data-demo="0" aria-pressed="true" aria-label="Rental example"></button>
+            <button type="button" data-demo="1" aria-pressed="false" aria-label="Internship example"></button>
+            <button type="button" data-demo="2" aria-pressed="false" aria-label="Loan example"></button>
+          </div>
+        </figure>
       </div>
+
+      <section class="samples" aria-labelledby="samples-label">
+        <h2 id="samples-label" class="samples-label">No document handy? Hear one of ours.</h2>
+        <div class="sample-row">
+          <button class="sample" data-sample="rental_agreement.pdf">
+            <span class="sample-stamp" aria-hidden="true">PG</span>
+            <b>PG rental agreement</b><span>Chennai, 3 pages</span>
+            <em>Lock-in, deposit, notice</em>
+          </button>
+          <button class="sample" data-sample="internship_offer.pdf">
+            <span class="sample-stamp" aria-hidden="true">HR</span>
+            <b>Internship offer</b><span>With a service bond</span>
+            <em>Stipend, bond, IP rights</em>
+          </button>
+          <button class="sample" data-sample="business_loan.pdf">
+            <span class="sample-stamp" aria-hidden="true">₹</span>
+            <b>Shop loan</b><span>With a personal guarantee</span>
+            <em>EMI, prepayment, guarantor</em>
+          </button>
+        </div>
+      </section>
+
       <section id="saved-list" class="saved" hidden aria-labelledby="saved-title">
         <h2 id="saved-title">Saved on this device</h2>
         <ul id="saved-items" class="saved-items"></ul>
       </section>
-      <p class="fine">Your document is kept only for this session and deleted when you end it. Phone, PAN and Aadhaar numbers are hidden before any text is sent to the AI.</p>
-      <p id="upload-status" class="status" role="status" aria-live="polite"></p>
+
+      <footer class="upload-foot">
+        <p id="ocr-note" class="ocr-note" role="note" hidden></p>
+        <div id="ai-card" class="ai-card" hidden>
+          <p id="ai-state"></p>
+          <button type="button" id="open-ai" class="alt-btn" hidden>Connect a free AI</button>
+        </div>
+        <p class="fine">Your document is kept only for this session and deleted when you end it. Phone, PAN and Aadhaar numbers are hidden before any text is sent to the AI.</p>
+        <p class="disclaimer">SaySure explains what your documents and agreements say. It is not legal advice.</p>
+      </footer>
     </section>
 
-    <!-- Reading: live progress while the document is read and the briefing prepared -->
+    <!-- Reading: the page being read, step by step -->
     <section id="screen-reading" class="screen reading" hidden aria-labelledby="reading-title">
-      <div class="seal" aria-hidden="true">
-        <svg viewBox="0 0 32 32"><rect x="12.5" y="8" width="7" height="11" rx="3.5" fill="currentColor"/><path d="M10 16a6 6 0 0 0 12 0M16 22v3" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
-        <span class="seal-ring"></span>
+      <div class="reading-sheet" aria-hidden="true">
+        <span class="rl w9"></span><span class="rl w7"></span><span class="rl w8"></span><span class="rl w5"></span>
+        <span class="rl w9"></span><span class="rl w6"></span><span class="rl w8"></span><span class="rl w4"></span>
+        <span class="rl w9"></span><span class="rl w7"></span>
+        <span class="ruler"></span>
       </div>
-      <h1 id="reading-title">Reading your document</h1>
-      <p id="reading-file" class="sub"></p>
-      <ol class="steps" id="steps">
-        <li data-step="read"><span class="tick" aria-hidden="true"></span><span class="step-text">Reading the pages</span></li>
-        <li data-step="split"><span class="tick" aria-hidden="true"></span><span class="step-text">Finding clauses and pages</span></li>
-        <li data-step="risks"><span class="tick" aria-hidden="true"></span><span class="step-text">Checking for risks</span></li>
-        <li data-step="brief"><span class="tick" aria-hidden="true"></span><span class="step-text">Preparing your spoken briefing</span></li>
-      </ol>
-      <p id="reading-status" class="status" role="status" aria-live="polite"></p>
-      <button id="reading-back" class="text-btn" hidden>Choose a different file</button>
+      <div class="reading-copy">
+        <h1 id="reading-title">Reading your document</h1>
+        <p id="reading-file" class="sub typed"></p>
+        <ol class="steps" id="steps">
+          <li data-step="read"><span class="tick" aria-hidden="true"></span><span class="step-text">Reading the pages</span></li>
+          <li data-step="split"><span class="tick" aria-hidden="true"></span><span class="step-text">Finding clauses and pages</span></li>
+          <li data-step="risks"><span class="tick" aria-hidden="true"></span><span class="step-text">Checking for risks</span></li>
+          <li data-step="brief"><span class="tick" aria-hidden="true"></span><span class="step-text">Preparing your spoken briefing</span></li>
+        </ol>
+        <p id="reading-status" class="status" role="status" aria-live="polite"></p>
+        <button id="reading-back" class="text-btn" hidden>Choose a different file</button>
+      </div>
     </section>
 
-    <!-- Main -->
+    <!-- Main: the paper, what it means, and the conversation -->
     <section id="screen-main" class="screen" hidden>
-     <div class="main-grid">
+     <div class="desk">
+      <!-- The paper: the original, with the line being explained lit up -->
+      <section id="paper" class="paper" aria-labelledby="paper-title">
+        <div class="paper-head">
+          <h2 id="paper-title">The paper</h2>
+          <span id="paper-meta" class="paper-meta"></span>
+          <button type="button" id="paper-close" class="paper-close" aria-label="Close the paper">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+          </button>
+        </div>
+        <div id="paper-body" class="paper-body" tabindex="0" aria-label="Original text"></div>
+      </section>
+
       <div class="doc-col">
       <div class="doc-head">
-        <h1 id="doc-title"></h1>
-        <p id="doc-sub" class="sub"></p>
+        <div class="doc-id">
+          <h1 id="doc-title"></h1>
+          <p id="doc-sub" class="sub typed"></p>
+        </div>
+        <div class="doc-tools">
+          <button type="button" class="tool" id="open-paper">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h9l4 4v14H6z M15 3v4h4 M9 11h7 M9 15h7" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></svg>See the paper</button>
+          <button type="button" class="tool" id="open-compare">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h7v16H4zM13 4h7v16h-7M7 9h1M7 13h1M16 9h1M16 13h1" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></svg>Compare with another version</button>
+          <button type="button" class="tool" id="open-share">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V4M8 8l4-4 4 4M5 13v7h14v-7" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>Share summary</button>
+          <button type="button" class="tool" id="open-save">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h12v18l-6-4-6 4z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></svg>Save for later</button>
+        </div>
         <div id="role-picker" class="role-picker" hidden role="group" aria-labelledby="role-label">
           <span id="role-label">You are</span>
           <span id="role-chips" class="role-chips"></span>
         </div>
-        <div class="doc-actions">
-          <button type="button" class="alt-btn" id="open-compare">Compare with another version</button>
-          <button type="button" class="alt-btn" id="open-share">Share summary</button>
-          <button type="button" class="alt-btn" id="open-save">Save for later</button>
-        </div>
       </div>
       <p id="main-notice" class="notice" hidden></p>
-      <ul id="doc-warnings" class="warnings"></ul>
 
       <!-- The spoken briefing: what is being said, and where it comes from -->
       <section id="player" class="player" aria-label="Spoken briefing">
         <div class="player-top">
+          <span class="wave" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span>
           <span id="player-section" class="player-section">Briefing</span>
           <span id="player-count" class="player-count"></span>
-        </div>
-        <div class="player-views" role="group" aria-label="What to play">
-          <button type="button" id="view-short" class="view-btn" aria-pressed="true">Short briefing</button>
-          <button type="button" id="view-all" class="view-btn" aria-pressed="false">Every clause</button>
+          <div class="player-views" role="group" aria-label="What to play">
+            <button type="button" id="view-short" class="view-btn" aria-pressed="true">Short briefing</button>
+            <button type="button" id="view-all" class="view-btn" aria-pressed="false">Every clause</button>
+          </div>
         </div>
         <p id="player-text" class="player-text"></p>
         <div id="player-cite" class="player-cite"></div>
@@ -141,6 +226,7 @@
           <button id="p-next" class="p-btn" aria-label="Next sentence">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 5v14M5 5l10 7-10 7z" fill="currentColor" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg>
           </button>
+          <span class="controls-gap"></span>
           <button id="p-speed" class="p-speed" aria-pressed="false">Slower</button>
           <button id="p-quiz" class="p-speed p-quiz">Quick check</button>
         </div>
@@ -162,11 +248,6 @@
         </div>
       </section>
 
-      <details id="read-info" class="read-info">
-        <summary id="read-summary">What we read</summary>
-        <ol id="read-outline" class="outline-list"></ol>
-      </details>
-
       <nav class="tabs" role="tablist" aria-label="Document views">
         <button role="tab" id="tab-briefing" aria-controls="panel-briefing" aria-selected="true">Transcript</button>
         <button role="tab" id="tab-risks" aria-controls="panel-risks" aria-selected="false">Risks</button>
@@ -180,11 +261,18 @@
       <div id="panel-obligations" role="tabpanel" aria-labelledby="tab-obligations" class="panel" hidden></div>
       <div id="panel-clauses" role="tabpanel" aria-labelledby="tab-clauses" class="panel" hidden></div>
       <div id="panel-changes" role="tabpanel" aria-labelledby="tab-changes" class="panel" hidden></div>
+
+      <details id="read-info" class="read-info">
+        <summary id="read-summary">What we read</summary>
+        <ul id="doc-warnings" class="warnings"></ul>
+        <ol id="read-outline" class="outline-list"></ol>
+      </details>
       </div>
 
       <aside class="conversation" aria-labelledby="conv-title">
         <h2 id="conv-title">Ask about it</h2>
         <p class="hint" id="ask-hint">Try “What happens if I leave after four months?”, “Skip to payment terms”, or “Read clause 6.3 slowly”.</p>
+        <div id="suggest" class="suggest" aria-label="Questions you can ask"></div>
         <ol id="log" class="log" aria-live="polite" data-empty="Your questions and SaySure's answers appear here."></ol>
       <!-- Voice-first dock -->
       <div id="dock" class="dock" hidden>
@@ -197,13 +285,18 @@
         </div>
         <form id="ask-form" class="ask" autocomplete="off">
           <label for="ask-input" class="visually-hidden">Type a question</label>
-          <input id="ask-input" type="text" placeholder="Type, or tap the mic and speak" enterkeyhint="send">
+          <input id="ask-input" type="text" placeholder="Type a question" enterkeyhint="send">
           <button id="send" type="submit" class="send" aria-label="Send question">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h13M12 5l7 7-7 7" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
           </button>
         </form>
         <button id="mic" class="mic" aria-label="Tap to speak" aria-pressed="false">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3" fill="currentColor"/><path d="M6 11a6 6 0 0 0 12 0M12 17v4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+          <svg class="mic-seal" viewBox="0 0 80 80" aria-hidden="true">
+            <defs><path id="mic-ring" d="M40,40 m-31,0 a31,31 0 1,1 62,0 a31,31 0 1,1 -62,0"/></defs>
+            <text class="mic-ring-text"><textPath href="#mic-ring">TAP · TO · ASK · TAP · TO · ASK ·</textPath></text>
+            <rect x="34" y="23" width="12" height="20" rx="6" fill="currentColor"/>
+            <path d="M28 38a12 12 0 0 0 24 0M40 50v7" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"/>
+          </svg>
           <span class="ring" aria-hidden="true"></span>
         </button>
         <button id="stop-speaking" class="stop" hidden>Stop speaking</button>

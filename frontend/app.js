@@ -15,7 +15,7 @@
     rental: "Rental agreement", employment: "Offer letter", loan: "Loan agreement",
     insurance: "Insurance policy", terms_of_service: "Terms of service", other: "Document",
   };
-  const SEV_WORD = { red: "Red", amber: "Amber", green: "Green" };
+  const SEV_WORD = { red: "Serious", amber: "Check this", green: "Fine" };
   const L = (en) => (window.Lang ? window.Lang.t(en) : en);
   const lang = () => window.Lang?.code || "en";
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -315,9 +315,90 @@
     renderRisks();
     renderObligations();
     renderClauses();
+    renderPaper();
+    renderSuggest();
+    $("suggest").hidden = false;
+    $("ask-hint").hidden = true;
     selectTab("briefing");
     $("log").innerHTML = "";
   }
+
+  // ---------- The paper: the original, lit where it is being explained ----------
+  const paperDocked = () => matchMedia("(min-width: 1280px)").matches;
+  function renderPaper() {
+    const d = state.doc;
+    const sev = {};
+    for (const f of state.analysis.flags || []) {
+      if (f.severity === "red" || (f.severity === "amber" && sev[f.clause] !== "red")) sev[f.clause] = f.severity;
+    }
+    $("paper-meta").textContent = isTalk() ? `${d.clauses.length} ${L("lines, with times")}`
+      : `${d.page_count} ${L(d.page_count === 1 ? "page" : "pages")}`;
+    $("paper-body").innerHTML = d.clauses.filter((c) => c.text || c.title).map((c) => {
+      const id = c.clause_id === "preamble" ? "" : c.clause_id === "signatures" ? "✎" : c.clause_id;
+      const stamp = sev[c.clause_id] ? `<span class="pc-stamp ${sev[c.clause_id]}">${esc(L(sev[c.clause_id] === "red" ? "Serious" : "Check"))}</span>` : "";
+      const explain = c.text && !["preamble", "signatures"].includes(c.clause_id)
+        ? `<button type="button" class="pc-explain" data-explain="${esc(c.clause_id)}">${esc(L("Explain this"))}</button>` : "";
+      return `<div class="pc${c.parent_id ? " child" : ""}${c.text ? "" : " head"}${stamp ? " flagged" : ""}" data-pc="${esc(c.clause_id)}">` +
+        `<span class="pc-id">${esc(id)}</span><div class="pc-text">${c.title ? `<span class="pc-title">${esc(c.title)}</span>` : ""}${esc(c.text || "")}</div>${stamp}${explain}</div>`;
+    }).join("");
+  }
+  function paperFocus(id, how = "lit") {
+    if (!id) return;
+    const el = document.querySelector(`.pc[data-pc="${CSS.escape(id)}"]`);
+    if (!el) return;
+    if (how === "lit") document.querySelectorAll(".pc.lit").forEach((x) => x !== el && x.classList.remove("lit"));
+    el.classList.remove("flash");
+    void el.offsetWidth;  // restart the flash animation
+    el.classList.add(how);
+    const body = $("paper-body");
+    const visible = paperDocked() || $("paper").classList.contains("open");
+    if (visible) {
+      const top = el.offsetTop - body.offsetTop - 40;
+      body.scrollTo({ top: Math.max(0, top), behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+    }
+  }
+  function openPaper(id) {
+    $("paper").classList.add("open");
+    document.body.classList.add("paper-open");
+    if (id) setTimeout(() => paperFocus(id, "flash"), 250);
+    $("paper-close").focus();
+  }
+  function closePaper() {
+    $("paper").classList.remove("open");
+    document.body.classList.remove("paper-open");
+  }
+  $("open-paper").addEventListener("click", () => openPaper(document.querySelector(".pc.lit")?.dataset.pc));
+  $("paper-close").addEventListener("click", closePaper);
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && $("paper").classList.contains("open")) closePaper(); });
+  $("paper-body").addEventListener("click", (e) => {
+    const b = e.target.closest("[data-explain]");
+    if (!b) return;
+    const c = clauseById(b.dataset.explain);
+    closePaper();
+    ask(`Explain ${nameOf(c).toLowerCase()}`);
+  });
+
+  // ---------- Questions worth asking, for this kind of document ----------
+  const SUGGEST = {
+    rental: ["If I leave after 4 months, what do I pay?", "When is rent due?", "How long is the notice period?", "What are the risks?"],
+    employment: ["If I leave after 6 months, what happens?", "What is my stipend?", "What are the risks?", "Summarise this for me"],
+    loan: ["Can I prepay the loan after 6 months?", "What happens if I miss two instalments?", "What is the EMI?", "What are the risks?"],
+    insurance: ["What is not covered?", "How do I make a claim?", "What are the risks?", "Summarise this for me"],
+    terms_of_service: ["Can they share my data?", "How do I cancel?", "What are the risks?", "Summarise this for me"],
+    other: ["Summarise this for me", "What is the main point?", "What should happen next?", "Explain every section"],
+    agreement: ["Summarise this for me", "What are the risks?", "What must I do?", "Explain every clause"],
+  };
+  function renderSuggest() {
+    const g = state.doc.genre || { agreement: true };
+    const type = state.analysis.document_type;
+    const list = isTalk() ? ["What was promised?", "When will I get the deposit back?"]
+      : g.agreement ? SUGGEST[type] || SUGGEST.agreement : SUGGEST.other;
+    $("suggest").innerHTML = list.map((q) => `<button type="button" data-suggest="${esc(q)}">${esc(L(q))}</button>`).join("");
+  }
+  $("suggest").addEventListener("click", (e) => {
+    const b = e.target.closest("[data-suggest]");
+    if (b) { window.Voice?.unlock?.(); ask(b.dataset.suggest); }
+  });
 
   // ---------- G6: personalised risk ----------
   function renderRoles() {
@@ -414,6 +495,7 @@
     const el = document.querySelector(`[data-seg="${i}"]`);
     if (playing && el) el.classList.add("speaking");
     document.querySelectorAll("[data-num]").forEach((n) => n.classList.toggle("lit", playing && s.text.includes(n.dataset.num)));
+    if (s.clause) paperFocus(s.clause, "lit");
     setPlayIcon(playing);
   }
 
@@ -667,7 +749,10 @@
 
   document.addEventListener("click", (e) => {
     const cite = e.target.closest(".cite");
-    if (cite) { openClause(cite.dataset.clause); return; }
+    if (cite) {
+      if (paperDocked()) paperFocus(cite.dataset.clause, "flash"); else openClause(cite.dataset.clause);
+      return;
+    }
     const read = e.target.closest("[data-read]");
     if (read) { goToClause(read.dataset.read, { read: true }); return; }
     if (e.target.closest(".help-link")) { $("help-dialog").showModal(); return; }
@@ -678,6 +763,8 @@
 
   // ---------- conversation ----------
   function addQuestion(text) {
+    $("suggest").hidden = true;
+    $("ask-hint").hidden = true;
     const li = document.createElement("li");
     li.className = "q";
     li.textContent = text;
@@ -704,7 +791,6 @@
       const general = (r.general || []).map((g) => `<p class="ans-seg ans-general" data-ans="${k++}" data-note="${esc(L("General meaning, not from your document"))}">${esc(g)}</p>`).join("");
       const calc = (c) => (c ? `<span class="calc" title="${esc(L("Worked out from the clause"))}">${esc(c.replace(/ x /g, " × "))}</span>` : "");
       el.innerHTML = lead + general + r.sentences.map((s) => `<p class="ans-seg" data-ans="${k++}">${esc(s.text)}${calc(s.calculation)}${citeChip(s.clause, s.page)}${(s.also || []).map((a) => citeChip(a, (state.doc.clauses.find((c) => c.clause_id === a) || {}).page_start || s.page)).join("")}</p>`).join("") +
-        numbersHTML(r.display_numbers) +
         (r.escalate ? `<p class="lawyer">${esc(L("This is important. Consider speaking to a lawyer or trusted advisor before agreeing."))} <button type="button" class="text-btn help-link">${esc(L("Free legal help"))}</button></p>` : "") +
         (r.follow_up ? `<p class="note">${esc(r.follow_up)}</p>` : "");
     }
@@ -721,6 +807,8 @@
     el.insertAdjacentHTML("beforeend", `<button type="button" class="text-btn replay">Play again</button>`);
     el.querySelector(".replay").addEventListener("click", () => speakAnswer(el, r));
     el.scrollIntoView({ block: "nearest" });
+    const first = el.querySelector(".cite");  // show the answer's source on the paper, voice or not
+    if (first && paperDocked()) paperFocus(first.dataset.clause, "flash");
   }
 
   function speakAnswer(el, r) {
@@ -731,6 +819,8 @@
         onSegment: (i) => {
           el.querySelectorAll(".ans-seg").forEach((p) => p.classList.toggle("speaking", +p.dataset.ans === i));
           el.classList.add("is-speaking");
+          const c = el.querySelector(`.ans-seg[data-ans="${i}"] .cite`);
+          if (c) paperFocus(c.dataset.clause, "flash");
         },
         onDone: () => { el.classList.remove("is-speaking"); el.querySelectorAll(".speaking").forEach((p) => p.classList.remove("speaking")); },
         onStop: () => { el.classList.remove("is-speaking"); el.querySelectorAll(".speaking").forEach((p) => p.classList.remove("speaking")); },
@@ -928,6 +1018,53 @@
     }
   });
   renderSaved();
+
+  // ---------- The landing demo: what the paper says, and what SaySure tells you ----------
+  // Real clauses from the three sample documents, with what SaySure actually works out for them.
+  const DEMO = [
+    { doc: "Rental agreement", clause: "Clause 6.3",
+      legal: "If the Tenant leaves during the lock-in period, the Tenant <mark>forfeits two months' rent</mark> from the deposit.",
+      plain: "Leave before 6 months and you lose Rs. 25,000 of your deposit." },
+    { doc: "Internship offer", clause: "Clause 3",
+      legal: "If you accept a full-time offer, you agree to serve the Company for 24 months. If you leave before that, you shall <mark>pay Rs. 1,50,000</mark> as liquidated damages.",
+      plain: "Take the job and quit within two years, and you owe Rs. 1,50,000." },
+    { doc: "Shop loan", clause: "Clause 4",
+      legal: "Prepayment within the first 12 months <mark>attracts a charge of 4%</mark> of the outstanding amount.",
+      plain: "Pay the loan off in the first year and you are charged 4% extra." },
+  ];
+  let demoAt = 0, demoTimer = null;
+  function showDemo(i) {
+    const d = DEMO[i];
+    const fig = $("demo");
+    const apply = () => {
+      $("demo-doc").textContent = L(d.doc);
+      $("demo-clause").textContent = d.clause;
+      $("demo-legal").innerHTML = d.legal;
+      $("demo-plain").textContent = L(d.plain);
+      fig.querySelector(".demo-label").textContent = L("SaySure says");
+      fig.querySelectorAll("[data-demo]").forEach((b) => b.setAttribute("aria-pressed", String(+b.dataset.demo === i)));
+      fig.classList.remove("swap");
+    };
+    demoAt = i;
+    if (matchMedia("(prefers-reduced-motion: reduce)").matches) { apply(); return; }
+    fig.classList.add("swap");
+    setTimeout(apply, 320);
+  }
+  function runDemo() {
+    clearInterval(demoTimer);
+    if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    demoTimer = setInterval(() => { if (!$("screen-upload").hidden) showDemo((demoAt + 1) % DEMO.length); }, 6500);
+  }
+  $("demo").addEventListener("click", (e) => {
+    const b = e.target.closest("[data-demo]");
+    if (b) { showDemo(+b.dataset.demo); runDemo(); }
+  });
+  $("demo").addEventListener("mouseenter", () => clearInterval(demoTimer));
+  $("demo").addEventListener("mouseleave", runDemo);
+  $("demo").addEventListener("focusin", () => clearInterval(demoTimer));
+  showDemo(0);
+  runDemo();
+  window.Lang?.onChange(() => showDemo(demoAt));
 
   // ---------- AI connection: fuller explanations ----------
   const AI_GET = { gemini: "https://aistudio.google.com/apikey", groq: "https://console.groq.com/keys", openai: "https://platform.openai.com/api-keys" };

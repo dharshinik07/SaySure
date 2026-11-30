@@ -115,6 +115,11 @@ def main() -> int:
             page.goto("http://127.0.0.1:8765")
             page.screenshot(path=shots / "01-upload.png", full_page=True)
             check("A1 upload screen with one-tap samples", lambda: expect(page.get_by_role("button", name="PG rental agreement")).to_be_visible())
+            check("A1b the hero demo shows a clause turned into plain words, and switches example",
+                  lambda: (expect(page.locator("#demo-plain")).not_to_be_empty(),
+                           page.locator("#demo [data-demo='1']").click(),
+                           expect(page.locator("#demo-clause")).to_have_text("Clause 3", timeout=3000),
+                           page.locator("#demo [data-demo='0']").click()))
 
             page.route("**/analyze", lambda r: (time.sleep(0.8), r.continue_()))
             page.get_by_role("button", name="PG rental agreement").click()
@@ -147,6 +152,16 @@ def main() -> int:
             page.get_by_role("tab", name="Risks").click()
             check("A12 risks: forfeiture in Clause 6.3 is red", lambda: expect(page.locator(".risk[data-sev='red']").first).to_contain_text("Clause 6.3, p. 2"))
 
+            check("A12b suggested questions match a rental", lambda: expect(page.locator("#suggest button").first).to_have_text("If I leave after 4 months, what do I pay?"))
+            page.get_by_role("button", name="See the paper").click()
+            check("A12c 'See the paper' opens the original with the spoken clause lit",
+                  lambda: (expect(page.locator("#paper")).to_have_class(re.compile(r"\bopen\b")),
+                           expect(page.locator("#paper .pc.lit")).to_have_count(1)))
+            page.locator('#paper .pc[data-pc="6.3"] .pc-explain').click()
+            check("A12d 'Explain this' on the paper asks about that clause",
+                  lambda: (expect(page.locator(".q").last).to_contain_text("6.3"), expect(page.locator(".a").last).to_contain_text("Clause 6.3, p. 2", timeout=8000)))
+            if page.locator("#paper.open").count(): page.click("#paper-close")
+            check("A12e suggestions step aside after the first question", lambda: expect(page.locator("#suggest")).to_be_hidden())
             ask(page, "If I leave after four months, what do I pay?")
             ans = page.locator(".a").last
             check("A13 no-key answer cites Clause 6.3", lambda: expect(ans).to_contain_text("Clause 6.3, p. 2"))
@@ -318,7 +333,7 @@ def main() -> int:
             # Tamil: the interface, the briefing and the voices switch together
             page.select_option("#language", "ta")
             page.evaluate("window.__spoken = []")
-            check("D14 interface switches to Tamil", lambda: expect(page.locator("#upload-title")).to_have_text("உங்கள் ஒப்பந்தத்துடன் பேசுங்கள்."))
+            check("D14 interface switches to Tamil", lambda: expect(page.locator("#upload-title")).to_have_text("நீங்கள் கையெழுத்திடுவதைக் கேளுங்கள்."))
             page.locator(".sample").first.click()
             page.wait_for_function("window.__spoken.length >= 1", timeout=15000)
             check("D15 briefing is spoken in Tamil with a Tamil voice",

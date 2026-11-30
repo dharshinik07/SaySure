@@ -8,6 +8,16 @@ speaking and listening**. You get a spoken one-minute briefing, then you ask you
 loud ("If I leave after four months, what do I pay?"). Every answer points to the exact clause and
 page as proof. SaySure explains; it is not legal advice.
 
+## How it looks
+
+SaySure is designed like an interpreter's desk with an Indian stamp-paper agreement on it, not a dashboard.
+On a laptop there are three panes: **the paper** (the original document in typewriter type, with rubber-stamp
+"Serious" / "Check" marks on risky clauses), **the briefing player** in violet stamp-ink, and **the conversation**
+with a seal-shaped mic. While SaySure speaks, the clause it is explaining lights up on the paper; when it answers,
+the cited clause is brought into view. Every clause on the paper has **Explain this**. On a phone the paper opens as
+a sheet from **See the paper**. The upload screen shows a live example of a legal line turned into plain words.
+Fonts: Mukta / Mukta Malar (Latin, Tamil, Devanagari) and Courier Prime, from Google Fonts, with system fallbacks offline.
+
 ## The core voice flow (works end to end)
 
 1. **Upload** a PDF or photo, or tap one of three built-in samples. A reading screen shows real
@@ -191,7 +201,7 @@ Settings: `LOG_LEVEL`, `TRUST_PROXY` (use `X-Forwarded-For` for rate limits; def
 cd backend
 pip install -r requirements-dev.txt && playwright install chromium
 pytest                              # 241 unit + API tests (3 OCR tests skip without Tesseract)
-python -m tests.e2e.run_e2e         # 81 browser checks through the running app (both modes)
+python -m tests.e2e.run_e2e         # 86 browser checks through the running app (both modes)
 python scripts/eval_extraction.py   # risk-flag / extraction evaluation vs. gold labels
 ```
 
