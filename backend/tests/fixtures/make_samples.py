@@ -140,6 +140,43 @@ def build_scanned(src: Path, dst: Path) -> None:
     images[0].save(dst, save_all=True, append_images=images[1:], resolution=200)
 
 
+def build_project_report(path: Path) -> None:
+    """A student project report as people really upload it: PDF properties pasted onto the title page,
+    no full stops on the cover, numbered sections after. Names are fictional."""
+    from reportlab.pdfgen import canvas as rl_canvas
+    c = rl_canvas.Canvas(str(path), pagesize=A4)
+
+    def page(lines):
+        y = 800
+        for text, size, bold in lines:
+            c.setFont("Helvetica-Bold" if bold else "Helvetica", size)
+            c.drawString(60, y, text)
+            y -= size + 8
+        c.showPage()
+    page([("Document Properties", 11, True), ("File Type & Size: APPLICATION/PDF 412 KB", 10, False),
+          ("Software used to create the file: Microsoft Word for Microsoft 365", 10, False),
+          ("Submission Date: Nov 28, 2026", 10, False), ("Pages: 4", 10, False),
+          ("SMART IRRIGATION USING IOT SENSORS", 16, True), ("A Project Report", 12, False), ("Submitted by", 11, False),
+          ("A. Kavya", 11, True), ("Department of Information Technology", 11, False),
+          ("Greenfield Institute of Technology", 11, False), ("Madurai", 11, False), ("NOVEMBER 2026", 12, True)])
+    page([("1. Introduction", 13, True),
+          ("Farmers in Tamil Nadu often water fields on a fixed schedule, which wastes water when the soil is", 10, False),
+          ("already moist. This project measures soil moisture and switches the pump only when needed.", 10, False),
+          ("2. Problem Statement", 13, True),
+          ("Manual irrigation uses about 30 percent more water than the crop needs. Pumps are left running", 10, False),
+          ("and electricity bills rise during the dry season.", 10, False),
+          ("3. Proposed System", 13, True),
+          ("Soil moisture sensors send readings every 10 minutes to an ESP32 controller. The controller turns", 10, False),
+          ("the pump on below 35 percent moisture and off above 60 percent. A mobile app shows the readings.", 10, False)])
+    page([("4. Results", 13, True),
+          ("In a four week trial on a half acre plot, water use fell by 28 percent and the crop yield stayed", 10, False),
+          ("the same. The total hardware cost was Rs. 4,200 per plot.", 10, False),
+          ("5. Conclusion", 13, True),
+          ("Sensor based irrigation saves water and power at a low cost. A larger trial across three villages", 10, False),
+          ("is planned for the next season.", 10, False)])
+    c.save()
+
+
 if __name__ == "__main__":
     build(OUT / "rental_agreement.pdf", RENTAL)
     build(OUT / "internship_offer.pdf", OFFER)
@@ -147,4 +184,5 @@ if __name__ == "__main__":
     build(OUT / "unnumbered_report.pdf", REPORT)
     build(OUT / "rental_agreement_v2.pdf", RENTAL_V2)
     build_scanned(OUT / "rental_agreement.pdf", OUT / "rental_agreement_scanned.pdf")
+    build_project_report(OUT.parents[2] / "frontend" / "samples" / "project_report.pdf")
     print("Samples written to", OUT)

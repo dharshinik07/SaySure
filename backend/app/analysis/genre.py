@@ -29,6 +29,17 @@ _GENRES = [
     ("academic", "course material", r"\bsyllabus\b|\bcourse outcomes?\b|\bcredits\b|\bunit [ivx\d]+\b|\bsemester\b"),
 ]
 
+# What a document calls itself on its cover ("A Project Report", "Research Paper", "Minutes of the meeting")
+# beats counting headings: a project report has "Results" and "Conclusion" too, but it is still a report.
+_SELF_NAMED = [
+    ("research paper", re.compile(r"^\s*(?:a\s+)?research (?:paper|article)\s*$", re.I | re.M)),
+    ("report", re.compile(r"^\s*(?:a|an|the)?\s*(?:[a-z]+\s+){0,2}report\s*$", re.I | re.M)),
+    ("proposal", re.compile(r"^\s*(?:a|the)?\s*(?:[a-z]+\s+){0,2}proposal\s*$", re.I | re.M)),
+    ("minutes", re.compile(r"^\s*minutes of (?:the )?[\w ]{0,40}meeting\b", re.I | re.M)),
+    ("resume", re.compile(r"^\s*(?:resume|résumé|curriculum vitae)\s*$", re.I | re.M)),
+    ("invoice", re.compile(r"^\s*(?:tax\s+)?invoice\s*$", re.I | re.M)),
+]
+
 _PARTY_DEF = re.compile(r"\((?:the |hereinafter[^)]*)?\"?(?:Owner|Landlord|Tenant|Lessor|Lessee|Licensor|Licensee|Borrower|Lender|"
                         r"Guarantor|Employer|Employee|Company|Candidate|Intern|Insured|Insurer|Policyholder|Vendor|Client|"
                         r"Buyer|Seller|Service Provider|Customer|First Party|Second Party|Party)\"?\)", re.I)
@@ -123,6 +134,12 @@ def detect(doc: IngestedDocument) -> Genre:
             n = len(re.findall(pat, low, re.M))
             if n > best_n:
                 best, best_n = (kind, label), n
+        cover = (doc.pages[0].text if doc.pages else "")[:1500]
+        labels = {k: lbl for k, lbl, _ in _GENRES}
+        for kind, pat in _SELF_NAMED:
+            if pat.search(cover):
+                best = (kind, labels[kind]); why.append(f"calls itself {labels[kind]}")
+                break
         g = Genre(False, best[0], best[1], score, _title(doc), why)
     if len(_CACHE) > 64:
         _CACHE.clear()

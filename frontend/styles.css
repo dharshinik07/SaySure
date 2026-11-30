@@ -163,7 +163,8 @@ a.primary.disabled { opacity: .45; pointer-events: none; }
 /* Samples: paper slips with a stamp */
 .samples { margin: clamp(2.5rem, 6vh, 4.5rem) 0 0; border-top: 1px solid var(--rule); padding-top: 1.5rem; }
 .samples-label { margin: 0 0 1rem; font-size: var(--s-0); font-weight: 700; }
-.sample-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr)); gap: 1rem; }
+.sample-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(14.5rem, 1fr)); gap: 1rem; }
+@media (min-width: 980px) { .sample-row { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
 .sample { position: relative; display: grid; gap: 0.15rem; text-align: left; background: var(--sheet); border: 1px solid var(--rule); border-radius: 4px;
           padding: 1.05rem 4.5rem 1rem 1.15rem; cursor: pointer; box-shadow: var(--shadow-paper); transition: transform .2s, box-shadow .2s, border-color .2s; }
 .sample::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 4px; background: var(--violet); border-radius: 4px 0 0 4px; }

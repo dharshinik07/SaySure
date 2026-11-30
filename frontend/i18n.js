@@ -24,6 +24,9 @@
     "No document handy? Hear one of ours.": ["ஆவணம் கையில் இல்லையா? எங்களுடையதில் ஒன்றைக் கேளுங்கள்.", "दस्तावेज़ पास नहीं? हमारा एक सुनिए।"],
     "Lock-in, deposit, notice": ["லாக்-இன், வைப்புத்தொகை, அறிவிப்பு", "लॉक-इन, जमा राशि, नोटिस"],
     "Stipend, bond, IP rights": ["உதவித்தொகை, பத்திரம், IP உரிமை", "स्टाइपेंड, बॉन्ड, IP अधिकार"],
+    "Project report": ["திட்ட அறிக்கை", "प्रोजेक्ट रिपोर्ट"],
+    "Not an agreement": ["ஒப்பந்தம் அல்ல", "अनुबंध नहीं"],
+    "Main point, sections, dates": ["முக்கியக் கருத்து, பகுதிகள், தேதிகள்", "मुख्य बात, हिस्से, तारीखें"],
     "EMI, prepayment, guarantor": ["EMI, முன்கூட்டிச் செலுத்துதல், உத்தரவாதம்", "EMI, प्रीपेमेंट, गारंटर"],
     "SaySure says": ["SaySure சொல்வது", "SaySure कहता है"],
     "When the browser does the listening (no AI key, or as a backup), Chrome sends your voice to Google and Edge to Microsoft to turn it into text.":

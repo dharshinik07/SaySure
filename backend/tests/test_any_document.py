@@ -151,3 +151,22 @@ def test_ai_prompts_treat_it_as_a_document(plan):
     assert b.sections[0].sentences[0].citation == "Section 1, page 1"
     answer_question("What is the plan?", d, idx, a, p, "en")
     assert "THIS DOCUMENT: a proposal or plan: GreenRoute Delivery Pilot" in p.calls[-2]["system"]
+
+
+def test_a_document_is_what_its_cover_calls_it():
+    """'A Project Report' on the cover wins over heading counts (Results, Conclusion read like a paper)."""
+    from pathlib import Path
+    sample = Path(__file__).resolve().parents[2] / "frontend" / "samples" / "project_report.pdf"
+    doc = ingest(sample.name, sample.read_bytes())
+    g = detect(doc)
+    assert not g.is_agreement
+    assert g.kind == "report", (g.kind, g.reasons)
+    assert any("calls itself" in r for r in g.reasons)
+    assert "SMART IRRIGATION" in g.title
+
+
+def test_cover_words_never_make_an_agreement_a_report():
+    from app.analysis.genre import _SELF_NAMED
+    report = dict(_SELF_NAMED)["report"]
+    assert report.search("A Project Report") and report.search("ANNUAL REPORT")
+    assert not report.search("The Tenant shall report any damage to the Owner within 7 days.")
