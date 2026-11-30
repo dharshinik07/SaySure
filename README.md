@@ -188,6 +188,11 @@ Digital PDFs, pasted text, links and recordings need no OCR. For photos and scan
    numbers on it can't be masked); the upload screen and the document warnings say so. Set `OCR_ENGINE=tesseract`
    to never send images to the cloud.
 
+**Private by default, faster by choice.** Where Tesseract reads photos on the server and a vision AI is configured, the
+upload screen offers **Read photos and scans faster with AI**, unticked every time. Ticked, that one upload is read by
+the vision AI (Gemini: about 3 s a page instead of about 30 s on Render's free CPU), and "What we read" notes that the
+image was sent unmasked. The choice is never stored and never applies to the next upload.
+
 Tamil and Hindi scans: Tesseract detects the script on each page and uses `tam`/`hin` data when installed.
 `GET /api/health` shows which engine is active (`"ocr"`), and the upload screen says so before you upload.
 Without either engine, the 3 OCR tests are **skipped** with the install command for your OS, not failed.
@@ -247,8 +252,8 @@ Settings: `LOG_LEVEL`, `TRUST_PROXY` (use `X-Forwarded-For` for rate limits; def
 ```bash
 cd backend
 pip install -r requirements-dev.txt && playwright install chromium
-pytest                              # 349 unit + API tests (3 OCR tests skip without Tesseract)
-python -m tests.e2e.run_e2e         # 103 browser checks through the running app (both modes)
+pytest                              # 351 unit + API tests (3 OCR tests skip without Tesseract)
+python -m tests.e2e.run_e2e         # 105 browser checks through the running app (both modes)
 python scripts/deck_shots.py --url http://127.0.0.1:8000   # retake deck screenshots + reprint the deck PDF
 python scripts/eval_extraction.py   # risk-flag / extraction evaluation vs. gold labels
 ```

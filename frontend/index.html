@@ -70,6 +70,13 @@
             <button type="button" class="alt-btn" id="open-record">
               <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="12" cy="12" r="3.5" fill="currentColor"/></svg>Record a conversation</button>
           </div>
+          <!-- Private by default: photos and scans are read on this server. Faster AI reading only if ticked, per upload. -->
+          <label class="ai-read" id="ai-read" hidden>
+            <input type="checkbox" id="ai-read-box">
+            <span class="ai-read-text"><b>Read photos and scans faster with AI</b>
+              <span class="ai-read-note">The image goes to the AI service as it is, so names and numbers on it are not hidden. Leave it off to read privately on this server.</span>
+              <span class="ai-read-service" id="ai-read-service" data-no-i18n></span></span>
+          </label>
           <form id="paste-form" class="alt-form" hidden>
             <label for="paste-text" class="visually-hidden">Paste the agreement or terms</label>
             <textarea id="paste-text" rows="6" placeholder="Paste the agreement, policy or terms here"></textarea>

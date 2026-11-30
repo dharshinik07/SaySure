@@ -72,11 +72,15 @@
     if (file.size > 20 * 1024 * 1024) { setStatus($("upload-status"), "That file is larger than 20 MB. Try a smaller PDF.", true); return; }
     const fd = new FormData();
     fd.append("file", file);
-    return submitSource(fd, file.name);
+    const ai = !$("ai-read").hidden && $("ai-read-box").checked;   // the user's choice, for this upload only
+    if (ai) fd.append("ocr", "ai");
+    const isPhoto = /^image\//.test(file.type || "") || /\.(jpe?g|png|webp|tiff?)$/i.test(file.name || "");
+    return submitSource(fd, file.name, "/api/documents",
+      isPhoto && !ai && !$("ai-read").hidden ? L("Reading the photo privately on this server. This can take up to a minute.") : "");
   }
 
   // A file, pasted text ({text}) or a link ({url}) all go through the same reading flow
-  async function submitSource(fd, label, endpoint = "/api/documents") {
+  async function submitSource(fd, label, endpoint = "/api/documents", note = "") {
     window.Voice?.unlock(); // this tap allows the briefing to play by itself
     resetSteps();
     $("reading-file").textContent = label;
@@ -85,6 +89,7 @@
     $("reading-title").textContent = "Reading your document";
     show("screen-reading");
     step("read", "active");
+    if (note) setStatus($("reading-status"), note);
     try {
       const data = await api(endpoint, { method: "POST", body: fd });
       Object.assign(state, { sid: data.session_id, doc: data, analysis: data.analysis, aiConfigured: data.ai_configured, caps: data.capabilities, aiDown: false });
@@ -1279,6 +1284,11 @@
       const note = $("ocr-note");
       if (!o) return;
       if (!o.engine) { note.dataset.en = o.hint; note.textContent = o.hint; note.className = "ocr-note warn"; note.hidden = false; }
+      if (o.ai_option) {   // offered, never on by default and never remembered
+        $("ai-read").hidden = false;
+        $("ai-read-box").checked = false;
+        $("ai-read-service").textContent = o.ai_service ? `(${o.ai_service})` : "";
+      }
       else if (o.cloud) {
         const msg = "Photos and scans are read by an AI service here, so names and numbers on the image are not masked.";
         note.dataset.en = msg; note.textContent = L(msg); note.className = "ocr-note"; note.hidden = false;

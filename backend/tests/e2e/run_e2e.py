@@ -127,6 +127,8 @@ def main() -> int:
             page.goto("http://127.0.0.1:8765")
             page.screenshot(path=shots / "01-upload.png", full_page=True)
             check("A1 upload screen with one-tap samples", lambda: expect(page.get_by_role("button", name="PG rental agreement")).to_be_visible())
+            check("A1c no AI: photos are only read privately (no 'read faster with AI' option)",
+                  lambda: expect(page.locator("#ai-read")).to_be_hidden())
             check("A1b the hero demo shows a clause turned into plain words, and switches example",
                   lambda: (expect(page.locator("#demo-plain")).not_to_be_empty(),
                            page.locator("#demo [data-demo='1']").click(),
@@ -411,6 +413,10 @@ def main() -> int:
 
             # ================= B. AI mode (scripted test provider) =================
             page.goto("http://127.0.0.1:8766")
+            page.wait_for_timeout(600)
+            if page.locator("#ai-read").is_visible():   # shown only where Tesseract reads locally and an AI can see
+                check("B0 'read faster with AI' is offered but off by default",
+                      lambda: expect(page.locator("#ai-read-box")).not_to_be_checked())
             page.evaluate("window.__spoken = []")
             page.set_input_files("#file", str(FIX / "rental_agreement.pdf"))
             expect(page.locator("#player")).to_be_visible(timeout=15000)

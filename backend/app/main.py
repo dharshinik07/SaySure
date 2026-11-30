@@ -207,7 +207,10 @@ async def upload(request: Request):
                 return error(400, "The file is empty.")
             if len(data) > settings.max_upload_mb * 1024 * 1024:
                 return error(413, f"File is larger than {settings.max_upload_mb} MB.")
-            doc = await run_in_threadpool(ingest, f.filename or "document.pdf", data)
+            # "Read faster with AI": only when the user ticked it for this upload (private Tesseract otherwise)
+            from app.ingest.ocr import read_with_consent
+            ai = form.get("ocr") == "ai"
+            doc = await run_in_threadpool(read_with_consent, ingest, f.filename or "document.pdf", data, ai=ai)
     except ValueError as e:
         return error(400, str(e))
     except Exception:

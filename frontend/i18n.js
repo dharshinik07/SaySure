@@ -32,6 +32,13 @@
     "When the browser does the listening (no AI key, or as a backup), Chrome sends your voice to Google and Edge to Microsoft to turn it into text.":
       ["உலாவியே கேட்கும்போது (AI சாவி இல்லாதபோது அல்லது மாற்றாக), உங்கள் குரலை எழுத்தாக்க Chrome அதை Google-க்கும் Edge அதை Microsoft-க்கும் அனுப்பும்.",
        "जब ब्राउज़र सुनता है (AI कुंजी न होने पर या बैकअप के रूप में), तो आपकी आवाज़ को टेक्स्ट में बदलने के लिए Chrome उसे Google को और Edge उसे Microsoft को भेजता है।"],
+    "Read photos and scans faster with AI": ["புகைப்படங்களையும் ஸ்கேன்களையும் AI மூலம் வேகமாகப் படி", "फ़ोटो और स्कैन AI से जल्दी पढ़ें"],
+    "The image goes to the AI service as it is, so names and numbers on it are not hidden. Leave it off to read privately on this server.":
+      ["படம் அப்படியே AI சேவைக்குச் செல்லும்; அதிலுள்ள பெயர்களும் எண்களும் மறைக்கப்படாது. இந்தச் சர்வரிலேயே தனிப்பட்ட முறையில் படிக்க இதை அணைத்தே வையுங்கள்.",
+       "तस्वीर जैसी है वैसी ही AI सेवा को जाती है, इसलिए उस पर लिखे नाम और नंबर छिपाए नहीं जाते। इसी सर्वर पर निजी तौर पर पढ़ने के लिए इसे बंद रखें।"],
+    "Reading the photo privately on this server. This can take up to a minute.":
+      ["புகைப்படத்தை இந்தச் சர்வரிலேயே தனிப்பட்ட முறையில் படிக்கிறோம். ஒரு நிமிடம் வரை ஆகலாம்.",
+       "फ़ोटो को इसी सर्वर पर निजी तौर पर पढ़ा जा रहा है। इसमें एक मिनट तक लग सकता है।"],
     "Your answer": ["உங்கள் பதில்", "आपका जवाब"],
     "Not in the document": ["ஆவணத்தில் இல்லை", "दस्तावेज़ में नहीं"],
     "Spoken answer": ["சொல்லப்படும் பதில்", "बोला गया जवाब"],

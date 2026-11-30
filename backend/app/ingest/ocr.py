@@ -17,6 +17,7 @@ import os
 import re
 import shutil
 import sys
+from contextvars import ContextVar
 from functools import lru_cache
 from pathlib import Path
 
@@ -26,6 +27,33 @@ from PIL import Image, ImageOps
 from app.config import settings
 
 ENGINES = ("auto", "tesseract", "openai", "off")
+CONSENT_WARNING = ("You chose to have this scan or photo read by an AI vision model, which is faster. The image was sent as it "
+                   "is, so names and numbers on it were not masked.")
+
+# Private by default (Tesseract, on this server). A user may tick "read faster with AI" for one upload: that consent
+# travels with the request in this context variable, never as a setting that outlives it.
+_prefer_ai: ContextVar[bool] = ContextVar("saysure_prefer_ai_ocr", default=False)
+
+
+def prefer_ai() -> bool:
+    return _prefer_ai.get()
+
+
+def read_with_consent(fn, *args, ai: bool = False):
+    """Run an ingest step with the user's choice for this upload only."""
+    token = _prefer_ai.set(bool(ai))
+    try:
+        return fn(*args)
+    finally:
+        _prefer_ai.reset(token)
+
+
+def vision_available() -> bool:
+    from app.llm import get_provider
+    p = get_provider()
+    if p is None or not hasattr(p, "read_image"):
+        return False
+    return p.available("vision") if hasattr(p, "available") else True
 CLOUD_WARNING = ("This scan or photo was read by an AI vision model (OpenAI or Gemini) because Tesseract OCR isn't installed. "
                  "The image was sent as it is, so names and numbers on it were not masked.")
 
@@ -116,6 +144,9 @@ def status() -> dict:
         "languages": [x for x in tesseract_languages() if x in ("eng", "tam", "hin")],
         "cloud": eng == "openai",
         "service": _vision_service() if eng == "openai" else None,
+        # Offer "read faster with AI" only where the private reader is local and a vision AI is free right now
+        "ai_option": eng == "tesseract" and vision_available(),
+        "ai_service": _vision_service() if eng == "tesseract" and vision_available() else None,
         "hint": None if eng else install_hint(),
     }
 
@@ -202,6 +233,8 @@ def _openai(img: Image.Image) -> str:
 def read(img: Image.Image) -> tuple[str, str]:
     """Text in the image, and the engine that read it."""
     eng = engine()
+    if eng == "tesseract" and prefer_ai() and vision_available():
+        return _openai(img), "openai"     # the user asked for the faster AI reading, for this upload
     if eng == "tesseract":
         return _tesseract(img), eng
     if eng == "openai":

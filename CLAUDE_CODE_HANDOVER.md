@@ -762,3 +762,9 @@ example restored before any commit.
 - Casing after "According to clause X," keeps only words the document capitalises mid-sentence.
 - Render's free CPU: Tesseract ~30 s/page. Option for the owner: OCR_ENGINE=openai on Render uses the vision AI
   (Gemini, ~3 s/page) but sends the image unmasked (the app warns when it does).
+
+### 10.5 OCR decision (30 Nov 2026, ~19:30 IST)
+Owner asked me to decide between private Tesseract (~30 s/page on Render free) and Gemini vision (~3 s/page, unmasked).
+Decision: private by default, plus a per-upload opt-in checkbox ("Read photos and scans faster with AI"), unticked every
+time, never stored. Server: form field `ocr=ai` -> `ocr.read_with_consent` (ContextVar); `/api/health` ocr.ai_option.
+Verified live locally: unticked = Tesseract with no note; ticked = Gemini plus a "You chose..." note in What we read.

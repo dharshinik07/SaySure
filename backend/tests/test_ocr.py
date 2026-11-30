@@ -146,3 +146,69 @@ def test_upright_scan_is_read_in_one_pass(monkeypatch):
         img = pdf.pages[0].to_image(resolution=300).original
     text = ocr._tesseract(img)
     assert "RENTAL AGREEMENT" in text and not calls
+
+
+class _Vision:
+    """A stand-in vision AI: it says what it read, so the test can tell who read the photo."""
+    name = label = "Gemini"
+
+    def read_image(self, image, mime="image/jpeg"):
+        return ("1. Rent. The Tenant shall pay rent of Rs. 9,000 every month, read by the AI.\n"
+                "2. Notice. Either party may end this agreement with one month notice.")
+
+    def available(self, cap=None):
+        return True
+
+    def has(self, cap):
+        return cap in (None, "vision")
+
+    def chat_engine(self):
+        return "Gemini"
+
+    def asr_engine(self):
+        return None
+
+    def retry_in(self, cap=None):
+        return 0
+
+
+def _photo_bytes():
+    from PIL import Image
+    img = Image.new("RGB", (900, 1200), "white")
+    buf = io.BytesIO()
+    img.save(buf, "JPEG")
+    return buf.getvalue()
+
+
+def test_photos_are_read_privately_unless_the_user_ticks_ai_for_this_upload(monkeypatch):
+    from starlette.testclient import TestClient
+    from app.ingest import ocr
+    from app.llm import set_provider
+    from app.main import app
+    monkeypatch.setattr(ocr, "engine", lambda: "tesseract")
+    monkeypatch.setattr(ocr, "_tesseract", lambda img: (
+        "1. Rent. The Tenant shall pay rent of Rs. 9,000 every month, read on this server.\n"
+        "2. Notice. Either party may end this agreement with one month notice."))
+    set_provider(_Vision())
+    try:
+        c = TestClient(app)
+        assert c.get("/api/health").json()["ocr"]["ai_option"] is True
+        private = c.post("/api/documents", files={"file": ("p.jpg", _photo_bytes(), "image/jpeg")}).json()
+        assert "read on this server" in " ".join(x["text"] for x in private["clauses"])
+        assert not any("AI vision" in w for w in private["warnings"])
+        fast = c.post("/api/documents", files={"file": ("p.jpg", _photo_bytes(), "image/jpeg")}, data={"ocr": "ai"}).json()
+        assert "read by the AI" in " ".join(x["text"] for x in fast["clauses"])
+        assert any(w.startswith("You chose to have this scan or photo read by an AI") for w in fast["warnings"])
+        # the choice does not leak into the next upload
+        again = c.post("/api/documents", files={"file": ("p.jpg", _photo_bytes(), "image/jpeg")}).json()
+        assert "read on this server" in " ".join(x["text"] for x in again["clauses"])
+    finally:
+        set_provider(None)
+
+
+def test_no_ai_option_without_a_vision_service(monkeypatch):
+    from app.ingest import ocr
+    from app.llm import set_provider
+    monkeypatch.setattr(ocr, "engine", lambda: "tesseract")
+    set_provider(None)
+    assert ocr.status()["ai_option"] is False

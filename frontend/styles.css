@@ -113,6 +113,15 @@ a.primary.disabled { opacity: .45; pointer-events: none; }
 .alt-btn:hover, .alt-btn[aria-expanded="true"] { background: var(--sheet); color: var(--violet); }
 .alt-btn input { position: absolute; opacity: 0; width: 1px; height: 1px; }
 .alt-btn:focus-within { outline: 3px solid var(--focus); outline-offset: 2px; }
+/* Opt-in, per upload: faster AI reading of photos and scans */
+.ai-read { display: flex; gap: 0.65rem; align-items: flex-start; max-width: 36rem; margin: 0.9rem 0 0; padding: 0.7rem 0.85rem;
+           border: 1px dashed var(--rule); border-radius: 6px; cursor: pointer; font-size: var(--s--1); transition: border-color .15s, background-color .15s; }
+.ai-read:hover { border-color: var(--violet); }
+.ai-read:has(input:checked) { border-style: solid; border-color: var(--saffron); background: var(--saffron-wash); }
+.ai-read input { width: 1.15rem; height: 1.15rem; margin-top: 0.15rem; accent-color: var(--violet); flex: none; }
+.ai-read-text { display: grid; gap: 0.1rem; }
+.ai-read-note { color: var(--ink-2); line-height: 1.45; }
+.ai-read-service { font-family: var(--f-type); font-size: var(--s--2); color: var(--ink-2); }
 .alt-form { display: grid; gap: 0.6rem; margin-top: 0.9rem; max-width: 36rem; }
 .alt-form textarea, .alt-form input { width: 100%; border: 1.5px solid var(--ink-2); border-radius: 6px; padding: 0.75rem 0.9rem; background: var(--sheet);
                                       font-family: var(--f-type); font-size: 0.95rem; }

@@ -22,8 +22,9 @@ IMAGE_EXTS = (".jpg", ".jpeg", ".png", ".webp", ".tif", ".tiff")
 
 def _ocr_image(img: Image.Image, warnings: list[str]) -> str:
     text, engine = ocr.read(img)
-    if engine == "openai" and ocr.CLOUD_WARNING not in warnings:
-        warnings.append(ocr.CLOUD_WARNING)
+    note = ocr.CONSENT_WARNING if ocr.prefer_ai() else ocr.CLOUD_WARNING
+    if engine == "openai" and note not in warnings:
+        warnings.append(note)
     return text
 
 
