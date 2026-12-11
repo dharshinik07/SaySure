@@ -186,6 +186,13 @@ def _ingest_source(form_text: str | None, url: str | None):
     name, data, kind = fetch_url(url)
     if kind == "pdf":
         return ingest(name, data)
+    if kind == "image":   # a link to a photo or scan of a document: read like an uploaded photo
+        from app.ingest.extract import IMAGE_EXTS
+        from app.ingest.sources import SourceError
+        doc = ingest(name if name.lower().endswith(IMAGE_EXTS) else f"{name}.png", data)
+        if sum(len(c.text.strip()) for c in doc.clauses) < 40:   # a logo or a photo with no document in it
+            raise SourceError("That picture has no readable text. Link to a photo or scan of the document itself.")
+        return doc
     pages = html_to_pages(data) if kind == "html" else text_pages(data.decode("utf-8", "replace"))
     return ingest_pages(name, pages)
 
