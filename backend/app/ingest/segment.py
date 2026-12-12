@@ -52,7 +52,7 @@ def join_lines(lines: list[str]) -> str:
         if out:
             prev = out.rstrip()
             hard = (len(prev.split("\n")[-1]) <= 70 and not re.search(r"[.,;:?!(\-–—&/]$", prev)
-                    and re.match(r"[A-Z0-9\u0B80-\u0BFF\u0900-\u097F(\[\"“]", ln) is not None)
+                    and re.match(r"[A-Z0-9\u0900-\u097F\u0B80-\u0D7F(\[\"“]", ln) is not None)
             out += ("\n" if hard else " ") + ln
         else:
             out = ln

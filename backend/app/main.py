@@ -8,6 +8,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+from collections import OrderedDict
 import time
 from pathlib import Path
 
@@ -38,6 +39,7 @@ from app.security import ProductionMiddleware
 from app.verbal import Utterance, build_document, promises, verbal_briefing
 from app.voice.numbers import readback
 from app import i18n
+from app.qa.reasons import shown_reasons, translate_reasons
 
 FRONTEND = Path(__file__).resolve().parents[2] / "frontend"
 log = logging.getLogger("saysure")
@@ -276,7 +278,7 @@ def analysis_payload(s, notice) -> dict:
     return {"mode": s.mode, "analysis": json.loads(s.analysis.model_dump_json()),
             "briefing": json.loads(s.briefing.model_dump_json()), "timeline": _timeline(s),
             "notice": notice, "role": s.role, "roles": _roles(s), "language": s.language,
-            "capabilities": capabilities()}
+            "reasons": shown_reasons(s), "capabilities": capabilities()}
 
 
 def _basic_payload(s, notice: str) -> dict:
@@ -320,6 +322,7 @@ async def analyze(request: Request):
     s.mode, s.base_analysis, s.analysis, s.briefing, s.ai_down = "ai", analysis, analysis, briefing, None
     if s.role:
         apply_role(s, s.role)
+    await run_in_threadpool(translate_reasons, s, provider)
     return JSONResponse(analysis_payload(s, None))
 
 
@@ -338,6 +341,8 @@ async def set_language(request: Request):
             mark_ai_down(s, e, "language switch")
             return JSONResponse(await run_in_threadpool(_basic_payload, s, _fallback_notice(str(e))))
     await run_in_threadpool(apply_role, s, s.role)
+    if s.mode == "ai" and ai_ready(s, provider):
+        await run_in_threadpool(translate_reasons, s, provider)
     return JSONResponse(analysis_payload(s, None))
 
 
@@ -573,24 +578,58 @@ async def readback_endpoint(request: Request):
     return JSONResponse({"text": text, "readback": readback(text, i18n.norm(body.get("language")))})
 
 
+# Spoken audio, kept for replays and for the next person hearing the same sample briefing: free speech services
+# allow only a few requests a minute (Gemini: 3 per model), so a sentence is never synthesised twice.
+_TTS_CACHE: "OrderedDict[tuple[str, str], tuple[bytes, str]]" = OrderedDict()
+_TTS_CACHE_MAX_BYTES = 40 * 1024 * 1024
+
+
+def _tts_cached(lang: str, text: str):
+    hit = _TTS_CACHE.get((lang, text))
+    if hit is not None:
+        _TTS_CACHE.move_to_end((lang, text))
+    return hit
+
+
+def _tts_remember(lang: str, text: str, audio: bytes, mime: str) -> None:
+    _TTS_CACHE[(lang, text)] = (audio, mime)
+    while sum(len(a) for a, _ in _TTS_CACHE.values()) > _TTS_CACHE_MAX_BYTES and len(_TTS_CACHE) > 1:
+        _TTS_CACHE.popitem(last=False)
+
+
 async def tts(request: Request):
     provider = get_provider()
     if provider is None:
-        return error(503, "Server speech is not set up; the browser voice will be used.")
+        return JSONResponse({"error": "Server speech is not set up.", "fallback": "browser"}, status_code=503)
     try:
         body = await request.json()
     except Exception:
         return error(400, "Send JSON like {\"text\": \"...\"}.")
-    text = (body.get("text") or "").strip()
+    text = " ".join((body.get("text") or "").split())[:1500]
     if not text:
         return error(400, "Nothing to say.")
+    from app import i18n
+    lang = i18n.norm(body.get("language"))
+    hit = _tts_cached(lang, text)
+    if hit is not None:
+        return Response(hit[0], media_type=hit[1], headers={"Cache-Control": "no-store", "X-SaySure-Voice": "cache"})
     try:
-        audio, mime = await run_in_threadpool(provider.speak, text, bool(body.get("slow")))
+        # always normal speed: the page slows playback itself, so one cached clip serves both speeds
+        audio, mime = await run_in_threadpool(_speak_with, provider, text, False, lang)
     except ProviderError as e:
         log.warning("tts failed (%s): %s", getattr(e, "kind", "error"), e)
-        # 503: the browser's own voice reads it (in the user's language), no error is shown
-        return JSONResponse({"error": str(e), "fallback": "browser"}, status_code=503)
-    return Response(audio, media_type=mime, headers={"Cache-Control": "no-store"})
+        # 503: the page uses the browser's own voice for this language if it has one, or waits and tries again
+        wait = getattr(e, "retry_after", None) or (provider.retry_in("tts") if hasattr(provider, "retry_in") else 0)
+        return JSONResponse({"error": str(e), "fallback": "browser", "retry_s": int(wait or 0)}, status_code=503)
+    _tts_remember(lang, text, audio, mime)
+    return Response(audio, media_type=mime, headers={"Cache-Control": "no-store", "X-SaySure-Voice": "server"})
+
+
+def _speak_with(provider, text: str, slow: bool, lang: str):
+    try:
+        return provider.speak(text, slow, language=lang)
+    except TypeError:   # an older provider without the language argument
+        return provider.speak(text, slow)
 
 
 async def qa_log(request: Request):

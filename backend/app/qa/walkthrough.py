@@ -105,7 +105,7 @@ def build_document(doc: IngestedDocument, lang: str, provider=None) -> Briefing:
                             citation=c.citation if c is not None else None))
     intro = {"en": f"Here is every part of the document, {n} in all, with its key points. Say stop, or tap pause, any time.",
              "ta": f"ஆவணத்தின் ஒவ்வொரு பகுதியும், மொத்தம் {n}, அதன் முக்கியக் கருத்துகளுடன். எப்போது வேண்டுமானாலும் நிறுத்தலாம்.",
-             "hi": f"दस्तावेज़ का हर हिस्सा, कुल {n}, उसकी मुख्य बातों के साथ। कभी भी रोक सकते हैं।"}[i18n.norm(lang)]
+             "hi": f"दस्तावेज़ का हर हिस्सा, कुल {n}, उसकी मुख्य बातों के साथ। कभी भी रोक सकते हैं।", "kn": f"ದಾಖಲೆಯ ಪ್ರತಿಯೊಂದು ಭಾಗ, ಒಟ್ಟು {n}, ಅದರ ಮುಖ್ಯ ಅಂಶಗಳೊಂದಿಗೆ. ಯಾವಾಗ ಬೇಕಾದರೂ ನಿಲ್ಲಿಸಬಹುದು.", "te": f"డాక్యుమెంట్‌లోని ప్రతి భాగం, మొత్తం {n}, దాని ముఖ్యమైన అంశాలతో. ఎప్పుడైనా ఆపవచ్చు.", "ml": f"രേഖയുടെ ഓരോ ഭാഗവും, ആകെ {n}, അതിന്റെ പ്രധാന കാര്യങ്ങളോടെ. എപ്പോൾ വേണമെങ്കിലും നിർത്താം."}[i18n.norm(lang)]
     segs.insert(0, Segment(heading=i18n.heading("Overview", lang), say=intro, text=intro))
     end = i18n.t("closing", lang)
     segs.append(Segment(heading=i18n.heading("Your turn", lang), say=end, text=end))
@@ -153,7 +153,7 @@ def build(doc: IngestedDocument, analysis, lang: str = "en", role: Optional[str]
                                 clause=c.clause_id, page=c.page_start, citation=c.citation, severity=f.severity))
     intro = {"en": f"Here is every part of the document, {n_clauses} in all, in plain words. Say stop, or tap pause, any time.",
              "ta": f"ஆவணத்தின் ஒவ்வொரு பகுதியும், மொத்தம் {n_clauses}, எளிய சொற்களில். எப்போது வேண்டுமானாலும் நிறுத்தலாம்.",
-             "hi": f"दस्तावेज़ का हर हिस्सा, कुल {n_clauses}, आसान शब्दों में। कभी भी रोक सकते हैं।"}[i18n.norm(lang)]
+             "hi": f"दस्तावेज़ का हर हिस्सा, कुल {n_clauses}, आसान शब्दों में। कभी भी रोक सकते हैं।", "kn": f"ದಾಖಲೆಯ ಪ್ರತಿಯೊಂದು ಭಾಗ, ಒಟ್ಟು {n_clauses}, ಸರಳ ಮಾತುಗಳಲ್ಲಿ. ಯಾವಾಗ ಬೇಕಾದರೂ ನಿಲ್ಲಿಸಬಹುದು.", "te": f"డాక్యుమెంట్‌లోని ప్రతి భాగం, మొత్తం {n_clauses}, సులభమైన మాటల్లో. ఎప్పుడైనా ఆపవచ్చు.", "ml": f"രേഖയുടെ ഓരോ ഭാഗവും, ആകെ {n_clauses}, ലളിതമായ വാക്കുകളിൽ. എപ്പോൾ വേണമെങ്കിലും നിർത്താം."}[i18n.norm(lang)]
     segs.insert(0, Segment(heading=i18n.heading("Overview", lang), say=intro, text=intro))
     end = i18n.t("closing", lang)
     segs.append(Segment(heading=i18n.heading("Your turn", lang), say=end, text=end))

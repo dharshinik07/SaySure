@@ -206,8 +206,13 @@ def role_note(role: Optional[str], analysis: Optional[Analysis], doc: IngestedDo
     return ROLE_NOTE.format(role=role_name(role).upper(), risks="\n".join(risks) or "- none flagged")
 
 
-_SCRIPTS = {"ta": re.compile(r"[ऀ-ॿ]"),   # Devanagari inside a Tamil answer
-            "hi": re.compile(r"[஀-௿]")}   # Tamil inside a Hindi answer
+def _foreign_scripts(lang: str):
+    from app.i18n import SCRIPTS
+    return re.compile("[" + "".join(r for k, r in SCRIPTS.items() if k != lang) + "]")
+
+
+# letters of another Indian script inside an answer (e.g. Devanagari inside Tamil)
+_SCRIPTS = {k: _foreign_scripts(k) for k in ("ta", "hi", "kn", "te", "ml")}
 
 
 def wrong_script(text: str, lang: str) -> bool:

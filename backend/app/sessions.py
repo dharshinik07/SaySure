@@ -34,6 +34,7 @@ class Session:
     language: str = "en"
     verbal: bool = False                                  # G13: a recorded conversation, not a document
     walk_cache: dict = field(default_factory=dict)       # "every clause" walkthroughs by (language, role, ai)
+    reason_tr: dict = field(default_factory=dict)        # AI risk reasons translated: (language, English) -> text
     last_used: float = field(default_factory=time.time)
 
 

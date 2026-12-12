@@ -320,7 +320,9 @@ def main() -> int:
             page.click("#view-short")
             page.click("#p-play")
             page.get_by_role("tab", name="Risks").click()
-            check("D2 each risk lists questions to ask", lambda: expect(page.locator("#panel-risks")).to_contain_text("Questions you could ask"))
+            check("D2 risks end with questions to ask, each citing its clause",
+                  lambda: expect(page.locator(".ask-before li .cite").first).to_be_visible() or expect(page.locator(".ask-before h3")).to_have_text("Before you sign, you could ask"))
+            check("D2b risks open with a plain count", lambda: expect(page.locator(".tally-row .tally").first).to_be_visible())
             page.get_by_role("tab", name="What you owe").click()
             with page.expect_download() as dl:
                 page.click("#add-calendar")
@@ -433,6 +435,32 @@ def main() -> int:
                   lambda: expect(page.locator("#mic-status")).not_to_contain_text("Cannot read"))
             page.get_by_role("button", name="End session").click()
 
+            # Kannada, Telugu, Malayalam with no AI key: this test browser has voices only for English, Tamil and Hindi,
+            # and basic mode has no online voice. SaySure must show the words and say there is no voice: it must never
+            # read Kannada aloud with an English voice.
+            for code, script, native in (("kn", "[\\u0C80-\\u0CFF]", "ಕನ್ನಡ"), ("te", "[\\u0C00-\\u0C7F]", "తెలుగు"),
+                                         ("ml", "[\\u0D00-\\u0D7F]", "മലയാളം")):
+                page.select_option("#language", code)
+                page.evaluate("window.__spoken = []")
+                check(f"D20-{code} interface switches to {native}",
+                      lambda: page.wait_for_function(f"/{script}/.test(document.querySelector('#upload-title').textContent)", timeout=5000))
+                page.locator(".sample").first.click()
+                expect(page.locator("#player")).to_be_visible(timeout=15000)
+                check(f"D21-{code} briefing words are in {native}",
+                      lambda: page.wait_for_function(f"/{script}/.test(document.querySelector('#panel-briefing').textContent)", timeout=8000))
+                check(f"D22-{code} no English voice reads it, and the page says there is no {native} voice",
+                      lambda: (page.wait_for_function(f"document.querySelector('#mic-status').textContent.includes('{native}')", timeout=8000),
+                               page.wait_for_timeout(600),
+                               page.evaluate("window.__spoken.length") == 0 or (_ for _ in ()).throw(AssertionError(page.evaluate("window.__spoken")))))
+                page.locator("#end-session").click()
+                page.wait_for_timeout(400)
+            page.reload()
+            page.wait_for_timeout(600)
+            check("D23 the chosen language is kept after a reload",
+                  lambda: (page.evaluate("document.documentElement.lang") == "ml" and page.locator("#language").input_value() == "ml")
+                  or (_ for _ in ()).throw(AssertionError(page.evaluate("document.documentElement.lang"))))
+            page.select_option("#language", "en")
+
             # ================= B. AI mode (scripted test provider) =================
             page.goto("http://127.0.0.1:8766")
             page.wait_for_timeout(600)
@@ -475,6 +503,20 @@ def main() -> int:
             check("B15 spoken reply with a Stop control", lambda: expect(page.locator("#stop-speaking")).to_be_visible(timeout=5000))
             page.get_by_role("button", name="Stop speaking").click()
             check("B16 Stop speaking interrupts", lambda: expect(page.locator("#stop-speaking")).to_be_hidden())
+            # Kannada with an AI service: the browser has no Kannada voice, so SaySure's online voice speaks it,
+            # asked for in Kannada (verified separately with real audio: Gemini speech, transcribed back as Kannada)
+            page.select_option("#language", "kn")
+            page.wait_for_timeout(1500)
+            with page.expect_request(lambda r: r.url.endswith("/api/tts") and '"language":"kn"' in (r.post_data or ""), timeout=15000) as tts_req:
+                page.click("#p-play")
+            check("B16k Kannada is spoken by the online voice, requested in Kannada", lambda: tts_req.value)
+            check("B16k2 the online voice played it (no 'no voice' message)",
+                  lambda: (page.wait_for_function("window.Voice.voiceSource === 'online'", timeout=8000),
+                           expect(page.locator("#mic-status")).not_to_contain_text("ಕನ್ನಡ")))
+            if page.locator("#stop-speaking").is_visible():
+                page.locator("#stop-speaking").click()
+            page.select_option("#language", "en")
+            page.wait_for_timeout(1500)
 
             # Server speech-to-text fails (quota, resting): the question must not be lost
             check("B16a voice indicator shows the server is listening",

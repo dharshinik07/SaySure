@@ -4,7 +4,8 @@
    - Speech -> server speech-to-text (Whisper, or Gemini listening) -> read-back of numbers/dates -> question.
      The browser's own recognition runs alongside as a silent backup, so if the server can't transcribe
      (quota, network, resting), the question is still answered without asking the user to repeat it.
-   - Replies are spoken with OpenAI speech, or the browser's own voice as a fallback.
+   - Replies are spoken in the chosen language: the device's own voice for that language, else SaySure's
+     online voice (all six languages). An English voice never reads another language.
    - No dictation app is required. Typing, or any dictation tool such as Wispr Flow, also works. */
 (() => {
   "use strict";
@@ -13,7 +14,6 @@
   let audioEl = null;
   let lastSpoken = { items: null, index: 0, slow: false };
   let speakToken = 0;
-  let serverTTS = true;          // turned off after the server says TTS is unavailable
   let rec = null;                // { recorder, stream, ctx, raf, chunks }
   let busy = false;
 
@@ -26,7 +26,7 @@
   // Every spoken thing is a queue of items { say, slow }. Hooks tell the page which
   // item is playing so it can highlight that sentence and its clause.
   let q = null;            // { items, index, hooks, playing }
-  let prefetch = null;     // { index, promise } for the next item's server audio
+  let prefetch = null;     // { start, text, language, promise }: the next chunk of online audio, fetched while one plays
 
   function showStop(on) { $("stop-speaking").hidden = !on; }
 
@@ -46,16 +46,24 @@
     hooks?.onStop?.();
   }
 
-  // Server voice is used when an AI service offers it; after a failure the browser speaks for a minute,
-  // then the server is tried again. Nothing is announced: the user just keeps hearing the answer.
-  let serverTTSAfter = 0;
-  const useServer = () => serverTTS && Date.now() >= serverTTSAfter && window.SaySure?.state.aiConfigured
-    && window.SaySure?.state.caps?.tts !== false;
+  // Which voice speaks:
+  // 1. the device's own voice, when it really speaks this language (Edge, Android, Safari often have Tamil/Hindi);
+  // 2. otherwise SaySure's online voice, which speaks all six languages (Gemini speech, checked by transcribing back);
+  // 3. never an English voice reading Tamil, Kannada... If neither can speak, the sentence waits on screen with a
+  //    message, so nothing is skipped and the user knows why.
+  const serverOn = () => window.SaySure?.state.aiConfigured && window.SaySure?.state.caps?.tts !== false;
+  const langName = () => window.Lang?.NATIVE?.[lang()] || "English";
+  const say = (msg) => L(msg).replace("{lang}", langName());
 
-  async function fetchAudio(text, slow) {
-    const res = await fetch("/api/tts", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text, slow, language: window.Lang?.code || "en" }) });
-    if (res.status === 503 || res.status === 502) { serverTTSAfter = Date.now() + 60000; throw new Error("server speech unavailable"); }
-    if (!res.ok) throw new Error("tts failed");
+  async function fetchAudio(text, slow, language) {
+    const res = await fetch("/api/tts", { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ text, slow, language }) });
+    if (!res.ok) {
+      const body = await res.json().catch(() => ({}));
+      const err = new Error(body.error || "server speech unavailable");
+      err.retry = Number(body.retry_s) || 0;
+      throw err;
+    }
     return URL.createObjectURL(await res.blob());
   }
 
@@ -67,40 +75,44 @@
     speechSynthesis.addEventListener("voiceschanged", () => { clearTimeout(t); resolve(speechSynthesis.getVoices()); }, { once: true });
   });
 
-  // If the browser can't speak, stay on this sentence (so nothing is skipped) and say why.
-  function cannotSpeak(token) {
+  function voiceFor(voices, code) {
+    const norm = (l) => (l || "").replace("_", "-").toLowerCase();
+    const want = code.toLowerCase();
+    return voices.find((x) => norm(x.lang) === want) || voices.find((x) => norm(x.lang).startsWith(want.slice(0, 2) + "-"))
+      || voices.find((x) => norm(x.lang) === want.slice(0, 2));
+  }
+
+  // The sentence split into script runs (an English quote inside a Tamil explanation), each with its device voice;
+  // null when any run's language has no voice on this device.
+  function devicePlan(voices, text) {
+    if (!voices.length) return null;
+    const parts = window.Lang ? window.Lang.runs(text) : [{ text, lang: "en-IN" }];
+    const plan = parts.map((p) => ({ ...p, voice: voiceFor(voices, p.lang) }));
+    return plan.every((p) => p.voice) ? plan : null;
+  }
+
+  // Nobody can speak this sentence now: stay on it (nothing is skipped) and say why.
+  const NO_VOICE = "This device has no {lang} voice and SaySure's online voice is not available right now. Read along on screen, or press play to try again.";
+  let voiceNote = false;   // a voice message is on screen; cleared as soon as speech works again
+  const note = (msg) => { $("mic-status").textContent = say(msg); voiceNote = true; };
+  const clearNote = () => { if (voiceNote) { status(""); voiceNote = false; } };
+  function cannotSpeak(token, msg = NO_VOICE) {
     if (token !== speakToken || !q) return;
     q.playing = false;
     showStop(false);
-    status("Your browser has no speech voice available. Read along on screen and use the arrows to move on.");
+    note(msg);
     q.hooks?.onPause?.(q.index);
   }
 
-  let warnedVoice = false;
-  function voiceFor(voices, code) {
-    return voices.find((x) => x.lang === code) || voices.find((x) => x.lang?.replace("_", "-").startsWith(code.slice(0, 2)));
-  }
-
-  // Speak one sentence. In Tamil or Hindi the sentence is split into script runs, so a quote from
-  // an English document is read by an English voice and the explanation by a Tamil/Hindi voice.
-  async function browserSay(text, slow, token, done) {
-    const voices = await voicesReady();
-    if (token !== speakToken) return;
-    if (!voices.length) { cannotSpeak(token); return; }
-    const parts = window.Lang ? window.Lang.runs(text) : [{ text, lang: "en-IN" }];
+  function deviceSay(plan, slow, token, done) {
     let i = 0;
     const sayNext = () => {
       if (token !== speakToken) return;
-      if (i >= parts.length) { done(); return; }
-      const part = parts[i++];
+      if (i >= plan.length) { done(); return; }
+      const part = plan[i++];
       const u = new SpeechSynthesisUtterance(part.text);
-      let v = voiceFor(voices, part.lang);
-      if (!v && part.lang !== "en-IN") {
-        if (!warnedVoice) { warnedVoice = true; status("This browser has no voice for this language, so the briefing is read in English where needed. Text on screen is in your language."); }
-        v = voiceFor(voices, "en-IN");
-      }
-      u.lang = v?.lang || part.lang;
-      if (v) u.voice = v;
+      u.voice = part.voice;
+      u.lang = part.voice.lang || part.lang;
       u.rate = slow ? 0.75 : 0.95;
       u.onend = sayNext;
       u.onerror = (e) => { if (e.error !== "interrupted" && e.error !== "canceled") cannotSpeak(token); };
@@ -109,7 +121,35 @@
     sayNext();
   }
 
-  async function playItem() {
+  // The online voice speaks up to three sentences per request (free speech tiers allow only a few requests a minute
+  // and a day); the highlight still moves sentence by sentence, timed by each sentence's share of the clip.
+  function chunkAt(i) {
+    const out = [];
+    let chars = 0;
+    for (let k = i; k < q.items.length && out.length < 3; k++) {
+      const t = q.items[k].say;
+      if (out.length && chars + t.length > 420) break;
+      out.push(t);
+      chars += t.length;
+    }
+    return { start: i, texts: out, text: out.join(" ") };
+  }
+  function audioFor(chunk, language) {
+    if (prefetch?.start === chunk.start && prefetch.text === chunk.text && prefetch.language === language) {
+      const p = prefetch.promise; prefetch = null; return p;
+    }
+    return fetchAudio(chunk.text, false, language);
+  }
+  function prefetchAfter(chunk, language) {
+    const ni = chunk.start + chunk.texts.length;
+    if (ni >= q.items.length) return;
+    const next = chunkAt(ni);
+    const p = fetchAudio(next.text, false, language);
+    p.catch(() => {});
+    prefetch = { start: ni, text: next.text, language, promise: p };
+  }
+
+  async function playItem(waited = 0) {
     if (!q || q.index >= q.items.length) {
       const hooks = q?.hooks;
       if (q) q.playing = false;
@@ -121,34 +161,57 @@
     const token = ++speakToken;
     const item = q.items[q.index];
     const slow = item.slow ?? q.slow;
+    const language = lang();
     lastSpoken = { items: q.items, index: q.index, slow };
     q.playing = true;
     showStop(true);
     q.hooks?.onSegment?.(q.index);
     const next = () => { if (token === speakToken && q) { q.index++; playItem(); } };
-    if (useServer()) {
-      try {
-        const url = prefetch?.index === q.index ? await prefetch.promise : await fetchAudio(item.say, slow);
-        if (token !== speakToken) return;
-        // fetch the following sentence while this one plays
-        const ni = q.index + 1;
-        if (ni < q.items.length) {
-          const p = fetchAudio(q.items[ni].say, q.items[ni].slow ?? q.slow);
-          p.catch(() => {});
-          prefetch = { index: ni, promise: p };
+    const voices = await voicesReady();
+    if (token !== speakToken) return;
+    const plan = devicePlan(voices, item.say);
+    if (plan) { voiceSource = "device"; clearNote(); deviceSay(plan, slow, token, next); return; }
+    if (!serverOn()) { cannotSpeak(token); return; }
+    try {
+      const chunk = chunkAt(q.index);
+      const url = await audioFor(chunk, language);
+      if (token !== speakToken) return;
+      prefetchAfter(chunk, language);
+      voiceSource = "online";
+      clearNote();
+      audioEl = new Audio(url);
+      audioEl.playbackRate = slow ? 0.8 : 1;   // "Slower" slows the audio here; the server always makes normal speed
+      // where each sentence ends in the clip, by its share of the letters
+      const total = chunk.texts.reduce((n, t) => n + t.length, 0);
+      let acc = 0;
+      const ends = chunk.texts.map((t) => (acc += t.length) / total);
+      let shown = 0;
+      audioEl.ontimeupdate = () => {
+        if (token !== speakToken || !q || !audioEl?.duration) return;
+        const f = audioEl.currentTime / audioEl.duration;
+        while (shown < ends.length - 1 && f >= ends[shown]) {
+          shown++;
+          q.index = chunk.start + shown;
+          lastSpoken = { items: q.items, index: q.index, slow };
+          q.hooks?.onSegment?.(q.index);
         }
-        audioEl = new Audio(url);
-        audioEl.onended = next;
-        // a clip that can't play is read by the browser instead, so no sentence is skipped
-        audioEl.onerror = () => { if (token === speakToken) browserSay(item.say, slow, token, next); };
-        await audioEl.play();
+      };
+      audioEl.onended = () => { if (token === speakToken && q) { q.index = chunk.start + chunk.texts.length; playItem(); } };
+      audioEl.onerror = () => cannotSpeak(token);
+      await audioEl.play();
+    } catch (e) {
+      if (token !== speakToken) return;
+      if (e.name === "NotAllowedError") { cannotSpeak(token, "Tap play to hear SaySure (the browser needs a tap before it plays sound)."); return; }
+      // a per-minute limit on the free online voice: wait a few seconds rather than skip or switch to English
+      if (e.retry > 0 && e.retry <= 30 && waited < 90) {
+        note("Getting the {lang} voice ready…");
+        setTimeout(() => { if (token === speakToken && q) playItem(waited + e.retry); }, e.retry * 1000 + 300);
         return;
-      } catch {
-        if (token !== speakToken) return;
       }
+      cannotSpeak(token);
     }
-    browserSay(item.say, slow, token, next);
   }
+  let voiceSource = null;   // "device" | "online": which voice spoke last (for tests and the status line)
 
   function speakQueue(items, { hooks, slow = false, start = 0 } = {}) {
     items = (items || []).filter((x) => x && x.say);
@@ -536,7 +599,10 @@
   $("stop-speaking").addEventListener("click", stop);
   document.addEventListener("keydown", (e) => { if (e.key === "Escape") stop(); });
 
+  // A language switch silences the old language at once; the page then resumes in the new one.
+  window.Lang?.onChange(() => { if (q) pause(); });
+
   window.Voice = { speak, speakQueue, stop, pause, resume, jump, setSlow, isActive, isPlaying,
                    unlock, runResult, handleHeard, updateEngine, refreshCaps, voiceMode,
-                   get lastSpoken() { return lastSpoken; } };
+                   get lastSpoken() { return lastSpoken; }, get voiceSource() { return voiceSource; } };
 })();

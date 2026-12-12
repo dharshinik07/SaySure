@@ -126,7 +126,7 @@ def test_every_key_builds_the_right_capabilities(monkeypatch):
     f = Failover(build_providers())
     assert [p.name for p in f._capable("vision")] == ["gemini", "openai", "ollama"]
     assert [p.name for p in f._capable("asr")] == ["groq", "openai", "gemini"]   # Whisper services before listening
-    assert [p.name for p in f._capable("tts")] == ["openai"]
+    assert [p.name for p in f._capable("tts")] == ["gemini", "openai"]   # Gemini speech covers all six languages
 
 
 # ---------------------------------------------------------------- rate limits inside the failover

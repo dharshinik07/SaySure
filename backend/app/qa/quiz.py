@@ -212,19 +212,26 @@ def ai_quiz(doc: IngestedDocument, provider: Provider, language_line: str = "") 
 _ORDINAL = {"a": 0, "ay": 0, "first": 0, "one": 0, "1": 0, "option a": 0,
             "b": 1, "bee": 1, "be": 1, "second": 1, "two": 1, "2": 1, "option b": 1,
             "c": 2, "see": 2, "sea": 2, "third": 2, "three": 2, "3": 2, "option c": 2}
-# Tamil and Hindi, romanised and in script ("mudhal", "doosra wala", "மூணாவது", "पहला")
+# Tamil, Hindi, Kannada, Telugu and Malayalam, romanised and in script ("mudhal", "doosra wala", "மூணாவது", "पहला",
+# "ಎರಡನೇ", "మొదటి", "മൂന്നാമത്തെ")
 for _i, _words in enumerate([
-        "mudhal mudhalavadhu mudhalaavadhu onnu ondru pehla pehli pahla pahli ek முதல் முதலாவது ஒன்று ஒண்ணு पहला पहली एक",
-        "irandu rendu randavadhu irandaavadhu rendaavadhu doosra doosri dusra dusri do இரண்டு ரெண்டு இரண்டாவது ரெண்டாவது दूसरा दूसरी दो",
-        "moonu moondru moonavadhu moonraavadhu teesra teesri tisra tisri teen மூணு மூன்று மூன்றாவது மூணாவது तीसरा तीसरी तीन"]):
+        "mudhal mudhalavadhu mudhalaavadhu onnu ondru pehla pehli pahla pahli ek முதல் முதலாவது ஒன்று ஒண்ணு पहला पहली एक "
+        "modalu modalane modalaneya ಮೊದಲ ಮೊದಲನೇ ಮೊದಲನೆಯದು ಒಂದು modati okati మొదటి మొదటిది ఒకటి "
+        "onnamathe onnaamathe ഒന്ന് ഒന്നാമത്തെ ഒന്നാമത്തേത്",
+        "irandu rendu randavadhu irandaavadhu rendaavadhu doosra doosri dusra dusri do இரண்டு ரெண்டு இரண்டாவது ரெண்டாவது दूसरा दूसरी दो "
+        "eradu eradane eradaneya ಎರಡು ಎರಡನೇ ಎರಡನೆಯದು rendava రెండు రెండవ రెండవది "
+        "randu randaamathe രണ്ട് രണ്ടാമത്തെ രണ്ടാമത്തേത്",
+        "moonu moondru moonavadhu moonraavadhu teesra teesri tisra tisri teen மூணு மூன்று மூன்றாவது மூணாவது तीसरा तीसरी तीन "
+        "mooru mooraneya ಮೂರು ಮೂರನೇ ಮೂರನೆಯದು moodu moodava మూడు మూడవ మూడవది "
+        "moonnu moonnaamathe മൂന്ന് മൂന്നാമത്തെ മൂന്നാമത്തേത്"]):
     for _w in _words.split():
         _ORDINAL.setdefault(_w, _i)
 _FILLER = r"(wala|wali|waala|waali|vaala|vala|वाला|वाली|valadhu|வது|தான்|thaan|dhaan|hai|है)"
 
 
 def match_choice(text: str, options: list[str]) -> Optional[int]:
-    # keep Tamil/Hindi vowel signs (they are not \w in Python's regex)
-    t = re.sub(r"[^\w\s.,%₹\u0900-\u097F\u0B80-\u0BFF]", "", text.lower()).strip()
+    # keep Indian-script vowel signs (they are not \w in Python's regex)
+    t = re.sub(r"[^\w\s.,%₹\u0900-\u097F\u0B80-\u0D7F]", "", text.lower()).strip()
     t = re.sub(r"\s+" + _FILLER + r"$", "", t).strip()
     t = re.sub(r"^(it'?s|it is|answer is|the answer is|i think|option|the)\s+", "", t).strip()
     t = re.sub(r"\s+(one|option)$", "", t).strip()

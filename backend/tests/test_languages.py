@@ -1,4 +1,4 @@
-"""Step 7: second language support (Tamil, Hindi) and code-mixed speech tests."""
+"""Language support (English, Tamil, Hindi, Kannada, Telugu, Malayalam) and code-mixed speech tests."""
 from pathlib import Path
 
 import pytest
@@ -28,12 +28,13 @@ def rental():
 # --- every fixed phrase exists in all languages ------------------------------------
 
 def test_all_phrases_translated():
+    six, five = {"en", "ta", "hi", "kn", "te", "ml"}, {"ta", "hi", "kn", "te", "ml"}
     for key, entry in i18n._P.items():
-        assert set(entry) == {"en", "ta", "hi"}, key
+        assert set(entry) == six, key
     for h, tr in i18n.HEADINGS.items():
-        assert set(tr) == {"ta", "hi"}, h
+        assert set(tr) == five, h
     for r, tr in i18n.REASONS.items():
-        assert set(tr) == {"ta", "hi"}, r
+        assert set(tr) == five, r
     from app.analysis.personalise import ADJUST
     from app.analysis.rules import RULES
     for text in [r.reason for r in RULES] + [v[1] for v in ADJUST.values()]:

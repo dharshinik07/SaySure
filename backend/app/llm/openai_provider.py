@@ -102,7 +102,7 @@ class OpenAICompatible:
     def __init__(self, name: str, base_url: str, api_key: str, models: list[str], small_models: list[str],
                  asr_model: Optional[str] = None, tts_model: Optional[str] = None, vision: bool = False,
                  json_schema: bool = True, label: Optional[str] = None, audio_chat: bool = False,
-                 native_base: Optional[str] = None):
+                 native_base: Optional[str] = None, speech_models: Optional[list[str]] = None):
         self.name = name
         self.label = label or name
         self._base = base_url.rstrip("/")
@@ -116,6 +116,9 @@ class OpenAICompatible:
         self.audio_chat = audio_chat      # can transcribe by listening to inline audio (Gemini)
         self._native = (native_base or "").rstrip("/")
         self._busy: dict[str, float] = {}   # model -> time it may be tried again (overloaded or hanging)
+        # Gemini speech models (native API): one voice that speaks English, Tamil, Hindi, Kannada, Telugu and
+        # Malayalam from the text itself (checked by transcribing the audio back, Dec 2026)
+        self.speech_models = [m for m in (speech_models or []) if m]
         if not self._models:
             raise ValueError(f"{name}: no model configured")
 
@@ -152,6 +155,11 @@ class OpenAICompatible:
             if e.code == 429 or "quota" in low or "rate limit" in low:
                 wait = _retry_after(e, raw_text)
                 log.info("%s answered %s: %s", self.label, e.code, re.sub(r"\s+", " ", raw_text)[:400])
+                limits = sorted(set(re.findall(r'"quotaId":\s*"([^"]+)"', raw_text)))
+                if limits:   # which limit it was (per minute or per day, which model) and when it resets
+                    log.info("%s limits hit: %s; model %s; retry in %s", self.label, ", ".join(limits),
+                             ",".join(sorted(set(re.findall(r'"model":\s*"([^"]+)"', raw_text)))) or "?",
+                             (re.findall(r'"retryDelay":\s*"([^"]+)"', raw_text) or ["?"])[0])
                 if _is_rate_limit(low, wait):
                     err = _error(self.name, "rate", f"{self.label} is busy (requests per minute limit); retry in "
                                                     f"{int(wait) if wait else 'a few'} s.")
@@ -191,7 +199,10 @@ class OpenAICompatible:
         kind = getattr(e, "kind", "")
         if kind == "model":
             return
-        secs = {"quota": 600, "rate": min(max(getattr(e, "retry_after", None) or 30, 5), 120)}.get(kind, self.BUSY_S)
+        wait = getattr(e, "retry_after", None)
+        # a daily per-model quota says when it resets (e.g. "retryDelay": "68490s"): skip the model until then (max 12 h)
+        secs = {"quota": min(max(wait or 600, 600), 12 * 3600),
+                "rate": min(max(wait or 30, 5), 120)}.get(kind, self.BUSY_S)
         self._busy[model] = time.time() + secs
 
     def _chat(self, messages: list, models: list[str], extra: dict) -> str:
@@ -293,6 +304,43 @@ class OpenAICompatible:
     def asr_label(self) -> str:
         return f"{self.label} Whisper" if self.asr_model else f"{self.label} audio"
 
+    # -- Gemini: speak, in whatever language the text is in ----------------------
+    def _speak_native(self, text: str) -> tuple[bytes, str]:
+        body = json.dumps({
+            "contents": [{"parts": [{"text": text[:1500]}]}],
+            "generationConfig": {"responseModalities": ["AUDIO"],
+                                 "speechConfig": {"voiceConfig": {"prebuiltVoiceConfig": {"voiceName": "Kore"}}}},
+        }).encode()
+        errors: list[ProviderError] = []
+        # Free tier, measured 12 Dec 2026: 3 requests a minute per speech model, and gemini-3.8-flash-tts only 10 a
+        # day. A limited model hands over to its sibling.
+        for model in self._order(list(self.speech_models)):
+            try:
+                raw = self._post(f"/models/{model}:generateContent", body, "application/json",
+                                 base=self._native, headers={"x-goog-api-key": self._key})
+            except ProviderError as e:
+                if self._skippable(e):
+                    self._set_aside(model, e)
+                    errors.append(e)
+                    continue
+                raise
+            try:
+                part = json.loads(raw)["candidates"][0]["content"]["parts"][0]["inlineData"]
+                audio = base64.b64decode(part["data"])
+            except (KeyError, IndexError, ValueError, TypeError) as e:
+                raise _error(self.name, "bad_output", f"{self.label} returned no audio.") from e
+            mime = (part.get("mimeType") or "").lower()
+            if "wav" in mime:
+                return audio, "audio/wav"
+            rate = re.search(r"rate=(\d+)", mime)
+            return pcm_to_wav(audio, int(rate.group(1)) if rate else 24000), "audio/wav"   # raw 16-bit PCM
+        if not errors:
+            raise _error(self.name, "model", f"{self.label}: no speech model available.")
+        # Report the most hopeful failure: one model out for the day must not rest the voice for an hour while its
+        # sibling only needs a few seconds (seen live: flash-tts at its daily 10, flash-lite-tts at 3 a minute).
+        return_soon = [e for e in errors if getattr(e, "kind", "") == "rate"]
+        raise min(return_soon, key=lambda e: getattr(e, "retry_after", None) or 60) if return_soon else errors[-1]
+
     # -- Gemini: listen to the recording directly ------------------------------
     def _listen(self, audio: bytes, filename: str, instruction: str) -> str:
         if not self.audio_chat or not self._native:
@@ -373,7 +421,9 @@ class OpenAICompatible:
             return [(0.0, text)] if text else []
         return [(float(x.get("start", 0)), str(x.get("text", "")).strip()) for x in segs if str(x.get("text", "")).strip()]
 
-    def speak(self, text: str, slow: bool = False) -> tuple[bytes, str]:
+    def speak(self, text: str, slow: bool = False, language: str = "en") -> tuple[bytes, str]:
+        if self.speech_models and self._native:
+            return self._speak_native(text)
         if not self.tts_model:
             raise _error(self.name, "unsupported", f"{self.label} has no text-to-speech here.")
         payload = {"model": self.tts_model, "voice": settings.tts_voice, "input": text[:4000],
@@ -381,7 +431,19 @@ class OpenAICompatible:
         return self._post("/audio/speech", json.dumps(payload).encode(), "application/json"), "audio/mpeg"
 
 
-LANG_NAMES = {"en": "English", "ta": "Tamil", "hi": "Hindi"}
+def pcm_to_wav(pcm: bytes, rate: int = 24000) -> bytes:
+    import io
+    import wave
+    buf = io.BytesIO()
+    with wave.open(buf, "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(rate)
+        w.writeframes(pcm)
+    return buf.getvalue()
+
+
+LANG_NAMES = {"en": "English", "ta": "Tamil", "hi": "Hindi", "kn": "Kannada", "te": "Telugu", "ml": "Malayalam"}
 
 
 def audio_mime(audio: bytes, filename: str = "") -> str:

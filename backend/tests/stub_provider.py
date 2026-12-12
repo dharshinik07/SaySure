@@ -48,8 +48,8 @@ class ScriptedProvider:
         self.calls.append({"schema_name": "transcribe", "bytes": len(audio), "language": language, "prompt": prompt})
         return self.transcript
 
-    def speak(self, text: str, slow: bool = False) -> tuple[bytes, str]:
-        self.calls.append({"schema_name": "speak", "text": text, "slow": slow})
+    def speak(self, text: str, slow: bool = False, language: str = "en") -> tuple[bytes, str]:
+        self.calls.append({"schema_name": "speak", "text": text, "slow": slow, "language": language})
         buf = io.BytesIO()
         with wave.open(buf, "wb") as w:  # 0.2 s of silence
             w.setnchannels(1); w.setsampwidth(2); w.setframerate(8000)

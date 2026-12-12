@@ -10,7 +10,7 @@
   <link rel="icon" href="/static/icon.svg" type="image/svg+xml">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Courier+Prime:ital,wght@0,400;0,700;1,400&family=Mukta:wght@400;500;600;700;800&family=Mukta+Malar:wght@400;600;700;800&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Courier+Prime:ital,wght@0,400;0,700;1,400&family=Mukta:wght@400;500;600;700;800&family=Mukta+Malar:wght@400;600;700;800&family=Noto+Sans+Kannada:wght@400;600;700&family=Noto+Sans+Telugu:wght@400;600;700&family=Noto+Sans+Malayalam:wght@400;600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="/static/styles.css">
 </head>
 <body>
@@ -30,6 +30,9 @@
         <option value="en">English</option>
         <option value="ta">தமிழ்</option>
         <option value="hi">हिन्दी</option>
+        <option value="kn">ಕನ್ನಡ</option>
+        <option value="te">తెలుగు</option>
+        <option value="ml">മലയാളം</option>
       </select>
       <button id="open-help" class="bar-link">Get help</button>
       <button id="end-session" class="bar-link bar-end" hidden>End session</button>
@@ -42,7 +45,7 @@
       <div class="hero">
         <div class="hero-copy">
           <h1 id="upload-title">Hear what you're signing.</h1>
-          <p class="lede">Upload any agreement or document. SaySure explains it out loud in English, தமிழ் or हिन्दी, answers your questions, and shows the line behind every answer.</p>
+          <p class="lede">Upload any agreement or document. SaySure explains it out loud in English, தமிழ், हिन्दी, ಕನ್ನಡ, తెలుగు or മലയാളം, answers your questions, and shows the line behind every answer.</p>
           <label class="drop" id="drop">
             <input id="file" type="file" accept="application/pdf,.pdf,image/*">
             <span class="drop-seal" aria-hidden="true">
@@ -374,7 +377,8 @@
         <label><input type="radio" name="ai-service" value="groq"> Groq <span class="tag-free">Free</span> <span class="hint">also fast speech-to-text</span></label>
         <label><input type="radio" name="ai-service" value="openai"> OpenAI <span class="hint">paid; natural voice</span></label>
       </fieldset>
-      <p class="sub"><a id="ai-get" href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer">Get a free key</a> (sign in, create a key, copy it), then paste it here.</p>
+      <p class="sub">Sign in, create a key, copy it, then paste it here.</p>
+      <p class="sub"><a id="ai-get" href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer">Get a free key</a></p>
       <label for="ai-key" class="field-label">API key</label>
       <input id="ai-key" type="password" autocomplete="off" spellcheck="false" placeholder="Paste your key">
       <p id="ai-status" class="status" role="status"></p>
@@ -435,7 +439,7 @@
   <dialog id="save-dialog" aria-labelledby="save-title">
     <form method="dialog" class="dialog-inner">
       <h2 id="save-title">Save for later?</h2>
-      <p class="sub">By default SaySure deletes your document when the session ends. If you save it, it is <b>encrypted</b> and kept for 7 days. The key stays only in this browser, so nobody else (including the server) can read it. You can delete it any time.</p>
+      <p class="sub">By default SaySure deletes your document when the session ends. If you save it, it is encrypted and kept for 7 days. The key stays only in this browser, so nobody else (including the server) can read it. You can delete it any time.</p>
       <div class="actions">
         <button type="button" id="save-confirm" class="primary small">Save encrypted for 7 days</button>
         <button value="close" class="text-btn">Don't save</button>

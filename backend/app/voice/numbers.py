@@ -85,7 +85,10 @@ def readback(text: str, lang: str = "en") -> dict:
         elif v["kind"] == "duration" and i18n.norm(lang) != "en":
             m = re.match(r"(\S+)\s+(day|week|month|year)s?", v["spoken"], re.I)
             units = {"hi": {"day": "दिन", "week": "हफ़्ते", "month": "महीने", "year": "साल"},
-                     "ta": {"day": "நாள்", "week": "வாரம்", "month": "மாதம்", "year": "ஆண்டு"}}[i18n.norm(lang)]
+                     "ta": {"day": "நாள்", "week": "வாரம்", "month": "மாதம்", "year": "ஆண்டு"},
+                     "kn": {"day": "ದಿನ", "week": "ವಾರ", "month": "ತಿಂಗಳು", "year": "ವರ್ಷ"},
+                     "te": {"day": "రోజులు", "week": "వారాలు", "month": "నెలలు", "year": "సంవత్సరాలు"},
+                     "ml": {"day": "ദിവസം", "week": "ആഴ്ച", "month": "മാസം", "year": "വർഷം"}}[i18n.norm(lang)]
             spoken.append(f"{m.group(1)} {units[m.group(2).lower()]}" if m else v["spoken"])
         else:
             spoken.append(v["spoken"])

@@ -20,7 +20,7 @@ SaySure is saying now: the briefing, or, in deeper ink with your question typed 
 Every clause on the paper has **Explain this**. On a phone the paper opens as a sheet from **See the paper**. The
 upload screen shows a live example: a highlighter draws across a legal line, a rubber stamp lands on it, and the
 plain-words version appears.
-Fonts: Mukta / Mukta Malar (Latin, Tamil, Devanagari) and Courier Prime, from Google Fonts, with system fallbacks offline.
+Fonts: Mukta / Mukta Malar (Latin, Tamil, Devanagari), Noto Sans Kannada / Telugu / Malayalam and Courier Prime, from Google Fonts, with system fallbacks offline.
 
 ## The core voice flow (works end to end)
 
@@ -41,9 +41,17 @@ Fonts: Mukta / Mukta Malar (Latin, Tamil, Devanagari) and Courier Prime, from Go
 6. **End session** deletes the document.
 
 **More than the core flow** (all from the blueprint, all working in the app):
-- **Tamil and Hindi** (header language switch). The interface, briefing, answers, risk reasons, quiz and read-back
-  switch language; quotes from an English document stay exact and are read with an English voice, the explanation
-  with a Tamil or Hindi voice. Code-mixed speech works: "clause 6.3 medhuva padi", "kiraya kitna hai?", "wapas jao".
+- **Six languages: English, Tamil, Hindi, Kannada, Telugu, Malayalam** (header language switch, remembered on this
+  device). The interface, briefing, answers, risk reasons, questions to ask, quiz and read-back switch language; quotes
+  from an English document stay exact.
+- **Speech in the chosen language, never English by mistake.** The device's own voice speaks when it really has that
+  language (Edge, Android, Safari often do); otherwise SaySure's online voice (Gemini speech) speaks it. If neither can,
+  the sentence stays on screen with a message saying there is no voice for that language: an English voice never reads
+  Tamil or Kannada. Switching language silences the old one at once and resumes in the new one. Spoken audio is cached,
+  so replays cost nothing.
+- **Risks in plain order:** a count first ("2 serious · 6 to check"), each risk with its clause, AI-only findings marked
+  "AI found this: check the clause", and a closing list of questions to ask the other party, each citing its clause.
+  Risk reasons the AI wrote are translated into the chosen language in one call, keeping every number exactly. Code-mixed speech works: "clause 6.3 medhuva padi", "kiraya kitna hai?", "wapas jao".
 - **"I'm the tenant"**: say or tap your role; risks are re-scored for you and marked *For you* (tenant/owner,
   student/employee, borrower/guarantor, policyholder/nominee, and person signing/business for terms and other
   agreements). Risks the AI found are re-rated too, the briefing gains a spoken *For you* line, and the AI answers
@@ -262,8 +270,8 @@ Settings: `LOG_LEVEL`, `TRUST_PROXY` (use `X-Forwarded-For` for rate limits; def
 ```bash
 cd backend
 pip install -r requirements-dev.txt && playwright install chromium
-pytest                              # 364 unit + API tests (3 OCR tests skip without Tesseract)
-python -m tests.e2e.run_e2e         # 109 browser checks through the running app (both modes)
+pytest                              # 401 unit + API tests (3 OCR tests skip without Tesseract)
+python -m tests.e2e.run_e2e         # 122 browser checks through the running app (both modes, six languages)
 python scripts/deck_shots.py --url http://127.0.0.1:8000   # retake deck screenshots + reprint the deck PDF
 python scripts/eval_extraction.py   # risk-flag / extraction evaluation vs. gold labels
 ```
@@ -321,7 +329,7 @@ question  -> mishearing fixes -> navigation command? -> BM25 retrieval over clau
 | POST | `/api/sessions/{id}/save`, `/api/saved/{id}/open`, `/delete` | Optional encrypted save (7 days) |
 | POST | `/api/transcribe` | Whisper or Gemini (`audio`, `language`; AI mode). Returns text, read-back and `engine`; 503 with `fallback: browser` when no speech-to-text service is free |
 | POST | `/api/readback` | `{"text","language"}`. Returns normalized text and read-back (any mode) |
-| POST | `/api/tts` | `{"text","slow"}`. Returns speech from OpenAI (`tts-1`, which detects the language itself; `language` is ignored). 503 with `fallback: browser` otherwise, and the browser speaks in en-IN / ta-IN / hi-IN |
+| POST | `/api/tts` | `{"text","language"}`. WAV from Gemini speech (`gemini-3.8-flash-lite-tts`, then `gemini-3.8-flash-tts`; free tier 3 requests a minute each), else OpenAI `tts-1`. Cached per language and text (40 MB). 503 with `fallback: browser` and `retry_s` otherwise; the page uses the device voice for that language, waits `retry_s`, or says there is no voice |
 | GET | `/api/sessions/{id}/log` | Answers with their source clauses |
 | DELETE | `/api/sessions/{id}` | End session and delete the document |
 
@@ -341,16 +349,23 @@ question  -> mishearing fixes -> navigation command? -> BM25 retrieval over clau
   scan 3x faster. **Live deploy:** https://saysure.onrender.com (Docker on Render's free tier, Gemini, Tesseract with
   English/Tamil/Hindi): briefing in ~13 s, answers in 1–4 s, scans read correctly. With all three keys, Groq answers first (2–6 s; its free tier allows ~8,000 tokens a minute
   per model, so a limited model hands over to its sibling, then to Gemini) and Groq Whisper listens.
-  **Not checked live:** OpenAI chat and voice (the key is valid but the account has no credit), Tamil and Hindi speech
-  from a native speaker. On Render's free CPU, Tesseract needs ~30 s a page (3-page scan 91 s, phone photo 34 s).
+  **Speech in six languages (12 Dec 2026):** SaySure's `/api/tts` audio for one rent sentence in each language was
+  transcribed back by Groq Whisper with no language hint: it detected English, Tamil, Hindi, Kannada, Telugu and
+  Malayalam correctly, with the words matching (~4–9 s a sentence, cached after).
+  **Not checked live:** OpenAI chat and voice (the key is valid but the account has no credit); listening by a
+  native speaker of each language. On Render's free CPU, Tesseract needs ~30 s a page (3-page scan 91 s, phone photo 34 s).
 - **Basic mode understands common question types** (for agreements: money, periods, dates, leaving early, can/must,
   what-if, risks; for any document: summary, main point, a section's topic, next steps; for both: explain a
   clause or section, word meanings). It explains by selecting and simplifying the document's own sentences; it
   cannot rephrase freely or reason about something no sentence states. That needs an AI key (free options above).
 - Rate limits and sessions are per server process (in memory). Running several instances needs a shared store.
-- **Tamil and Hindi wording needs a native speaker's review.** Fixed phrases are translated by hand; in basic
-  mode quotes stay in the document's own language. Kannada (named in the blueprint) is not added yet.
-  Browser speech in Tamil/Hindi depends on the device having those voices (Android and Edge usually do).
+- **Indian-language wording needs a native speaker's review.** Tamil and Hindi phrases were translated by hand;
+  Kannada, Telugu and Malayalam were drafted with Gemini from the English, Tamil and Hindi and spot-checked, not yet
+  reviewed by native speakers. In basic mode quotes stay in the document's own language.
+- **Speech needs a voice for the language.** Without an AI key, speech uses the device's voices only: Chrome on a
+  desktop has no Tamil, Kannada, Telugu or Malayalam voice, so SaySure shows the text and says so. With a Gemini key
+  the online voice covers all six, within the free tier's 3 requests a minute per speech model (two models; the page
+  waits a few seconds when both are busy).
 - **Recorded conversations** don't separate speakers ("someone said"). Without a key they rely on the
   browser's live captions, which need Chrome or Edge.
 - Accuracy numbers come from three sample agreements written for testing. Real agreements are needed
@@ -374,7 +389,7 @@ Every requirement in *SaySure – Existing Technologies, Gaps and Build Blueprin
 | **MVP 4** Red/Amber/Green flags, top 5 risks | Done | `analysis/rules.py`, `analysis/assess.py` |
 | **MVP 5** Obligations with dates and amounts | Done | `analysis/timeline.py`, *What you owe* tab |
 | **MVP 6** English plus an Indian language | Done: Tamil **and** Hindi | `i18n.py`, `frontend/i18n.js` |
-| **V2** More languages, code-mix | Code-mix done; Kannada not yet | `voice/normalize.py`, `tests/test_languages.py` |
+| **V2** More languages, code-mix | Done: Kannada, Telugu, Malayalam added; code-mix in Tamil/Hindi | `voice/normalize.py`, `tests/test_languages.py` |
 | **V2** Comprehension quiz | Done | `qa/quiz.py`, *Quick check* |
 | **V2** Reminders and calendar export | Done (.ics, monthly repeat, alert the day before) | `features.py` |
 | **V2** Compare two versions, "what changed" | Done | `analysis/compare.py` |
@@ -392,7 +407,7 @@ Every requirement in *SaySure – Existing Technologies, Gaps and Build Blueprin
 | Voice: VAD, interruption, TTS in chosen language | Done (not streamed) | `voice.js` |
 | Memory: timeline, reminders, encrypted saved docs | Done | `storage.py` |
 | "This agreement does not mention that." | Done | `qa/answer.py` |
-| Numbers/dates normalised and read back | Done, in all three languages | `voice/numbers.py` |
+| Numbers/dates normalised and read back | Done, in all six languages | `voice/numbers.py` |
 | Not legal advice; lawyer prompt on high risk | Done | everywhere |
 | Mask PII before model calls; IDs never spoken | Done | `privacy/` |
 | Delete at session end; never train on user data | Done (memory only; no training) | `sessions.py` |

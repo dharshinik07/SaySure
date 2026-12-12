@@ -72,6 +72,8 @@ def build_providers(only: Optional[str] = None) -> list:
             _models("GEMINI_MODEL", ["gemini-3.8-flash", "gemini-flash-latest", "gemini-3.5-flash-lite", "gemini-flash-lite-latest", "gemini-3.1-flash-lite"]),
             _models("GEMINI_SMALL_MODEL", ["gemini-3.5-flash-lite", "gemini-flash-lite-latest", "gemini-3.1-flash-lite"]),
             vision=True, label="Gemini", audio_chat=_env("GEMINI_AUDIO", "1") != "0",
+            # its voice: ~4 s a sentence; gemini-3.1-flash-tts-preview took ~50 s, so it is not listed
+            speech_models=_models("GEMINI_TTS_MODEL", ["gemini-3.8-flash-lite-tts", "gemini-3.8-flash-tts"]),
             native_base=_env("GEMINI_NATIVE_BASE_URL", "https://generativelanguage.googleapis.com/v1beta"))
     if _env("GROQ_API_KEY"):
         found["groq"] = OpenAICompatible(
@@ -112,7 +114,7 @@ class Failover:
         if cap == "asr":
             return bool(getattr(p, "asr_model", None) or getattr(p, "audio_chat", False))
         if cap == "tts":
-            return bool(getattr(p, "tts_model", None))
+            return bool(getattr(p, "tts_model", None) or getattr(p, "speech_models", None))
         if cap == "vision":
             return bool(getattr(p, "vision", False))
         return True
@@ -254,7 +256,7 @@ class Failover:
     def status(self) -> list[dict]:
         now = time.time()
         return [{"name": p.name, "label": p.label, "models": p._models[:1], "speech_to_text": self._can(p, "asr"),
-                 "voice": bool(p.tts_model), "reads_images": p.vision,
+                 "voice": bool(p.tts_model or getattr(p, "speech_models", None)), "reads_images": p.vision,
                  "resting_for_s": max(0, int(self._until(p, None) - now)),
                  "last_error": self.last_error.get(p.name)} for p in self.providers]
 

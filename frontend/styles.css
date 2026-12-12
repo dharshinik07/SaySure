@@ -20,8 +20,10 @@
   --saffron: #9A6300;       --saffron-wash: #F6E7C2;  --saffron-light: #F5C96B;
   --green: #276B4D;         --green-wash: #DCEBE2;
   --focus: #5242B4;
-  --f-ui: "Mukta", "Mukta Malar", "Fira Sans", "Noto Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
-  --f-type: "Courier Prime", "Courier 10 Pitch", "Courier New", ui-monospace, monospace;
+  --f-ui: "Mukta", "Mukta Malar", "Noto Sans Kannada", "Noto Sans Telugu", "Noto Sans Malayalam", "Fira Sans", "Noto Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  /* Courier Prime has no Indian scripts: those letters fall back to the matching sans face, never to tofu boxes */
+  --f-type: "Courier Prime", "Courier 10 Pitch", "Mukta", "Mukta Malar", "Noto Sans Kannada", "Noto Sans Telugu",
+            "Noto Sans Malayalam", "Courier New", ui-monospace, monospace;
   --s--2: 0.78rem; --s--1: 0.875rem; --s-0: 1.0625rem; --s-1: 1.3125rem; --s-2: 1.75rem; --s-3: 2.4rem;
   --shadow-paper: 0 1px 0 rgba(29, 27, 44, 0.04), 0 10px 24px -14px rgba(29, 27, 44, 0.35);
   --guilloche: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='96' height='22' viewBox='0 0 96 22'%3E%3Cpath d='M0 11 Q12 0 24 11 T48 11 T72 11 T96 11' fill='none' stroke='%237FA58B' stroke-width='0.7' opacity='0.5'/%3E%3Cpath d='M0 11 Q12 22 24 11 T48 11 T72 11 T96 11' fill='none' stroke='%239A8BD6' stroke-width='0.7' opacity='0.45'/%3E%3C/svg%3E");
@@ -31,6 +33,9 @@
   background: var(--desk);
 }
 :lang(ta) { --f-ui: "Mukta Malar", "Mukta", "Noto Sans Tamil", system-ui, sans-serif; }
+:lang(kn) { --f-ui: "Noto Sans Kannada", "Mukta", system-ui, sans-serif; }
+:lang(te) { --f-ui: "Noto Sans Telugu", "Mukta", system-ui, sans-serif; }
+:lang(ml) { --f-ui: "Noto Sans Malayalam", "Mukta", system-ui, sans-serif; }
 * { box-sizing: border-box; }
 html { scroll-behavior: smooth; }
 body { margin: 0; font-size: var(--s-0); line-height: 1.55; -webkit-font-smoothing: antialiased; font-family: var(--f-ui);
@@ -402,9 +407,6 @@ a.primary.disabled { opacity: .45; pointer-events: none; }
 .help-link { padding: 0; font-weight: 700; color: var(--red); font-size: inherit; }
 .source-note { font-size: var(--s--1); color: var(--ink-2); }
 .for-you { font-family: var(--f-type); font-size: var(--s--2); font-weight: 700; color: var(--violet); border: 1.5px dashed var(--violet); border-radius: 3px; padding: 0 0.4rem; }
-.ask-q { margin-top: 0.4rem; font-size: var(--s--1); }
-.ask-q summary { cursor: pointer; color: var(--violet); font-weight: 600; }
-.ask-q ul { margin: 0.35rem 0 0; padding-left: 1.2rem; color: var(--ink-2); }
 
 /* What you owe: a ledger */
 .cal-row { display: flex; flex-wrap: wrap; gap: 0.75rem; align-items: center; margin: 0 0 1.1rem; }
@@ -764,6 +766,64 @@ dialog[open] { animation: dialog-in .32s cubic-bezier(.2,.9,.25,1.1); }
 .risk .sev { transition: transform .2s; }
 .risk:hover .sev { transform: rotate(-1deg) scale(1.06); }
 .tool:active, .alt-btn:active, .role-chip:active, .view-btn:active, .p-speed:active, .choice:active, .quiz-opt:active:not(:disabled) { transform: scale(.96); }
+
+/* ---------- Depth and light (Dec 2026 polish): the stamp-paper desk under soft daylight ---------- */
+/* a slow violet and saffron aura behind everything; still for reduced motion (rule below) */
+body::before { content: ""; position: fixed; inset: -20vmax; z-index: -1; pointer-events: none;
+  background: radial-gradient(38vmax 30vmax at 18% 12%, rgba(82, 66, 180, .13), transparent 70%),
+              radial-gradient(34vmax 28vmax at 86% 78%, rgba(245, 201, 107, .18), transparent 70%),
+              radial-gradient(30vmax 24vmax at 70% 8%, rgba(39, 107, 77, .07), transparent 70%);
+  animation: aura 26s ease-in-out infinite alternate; }
+@keyframes aura { to { transform: translate3d(2.5vmax, 1.5vmax, 0) rotate(4deg) scale(1.04); } }
+
+/* the top bar stays in reach (language, help, end session) as frosted glass */
+.bar { position: sticky; top: 0; z-index: 30; max-width: none;
+  padding-inline: max(clamp(1rem, 3vw, 2.25rem), calc((100% - 1560px) / 2 + 2.25rem));
+  background: color-mix(in srgb, var(--desk) 74%, transparent);
+  -webkit-backdrop-filter: blur(14px) saturate(1.4); backdrop-filter: blur(14px) saturate(1.4);
+  border-bottom: 1px solid transparent; transition: border-color .3s, box-shadow .3s; }
+.bar.scrolled { border-bottom-color: color-mix(in srgb, var(--rule) 80%, transparent); box-shadow: 0 8px 24px -20px rgba(29, 27, 44, .5); }
+.lang-select { min-height: 2.5rem; border-radius: 999px; padding-inline: 0.9rem 1.9rem; }
+
+/* the upload card: a gradient edge that wakes on hover */
+.drop { background: linear-gradient(var(--sheet), var(--sheet)) padding-box,
+                    linear-gradient(135deg, var(--rule), var(--rule)) border-box; border-color: transparent; }
+.drop:hover, .drop.over { background: linear-gradient(var(--sheet), var(--sheet)) padding-box,
+                    linear-gradient(135deg, var(--violet), #8E7BE0 55%, var(--saffron-light)) border-box; border-color: transparent; }
+
+/* the player: deep violet with a soft light from the top corner */
+.player { background: radial-gradient(120% 140% at 0% 0%, #5644C2 0%, transparent 55%),
+                      linear-gradient(135deg, #3A2D8C 0%, #33277C 60%, #2B2068 100%); }
+
+/* processing: the step being worked on shimmers */
+.steps li[data-state="active"] span:not(.tick) {
+  background: linear-gradient(90deg, var(--ink) 0%, var(--ink) 40%, #8E7BE0 50%, var(--ink) 60%, var(--ink) 100%);
+  background-size: 250% 100%; -webkit-background-clip: text; background-clip: text; color: transparent;
+  animation: shimmer 1.8s linear infinite; }
+@keyframes shimmer { from { background-position: 100% 0; } to { background-position: -150% 0; } }
+
+/* results: each finding is a card that lifts a little under the pointer */
+.risk, .brief-section { transition: transform .25s cubic-bezier(.2,.8,.3,1), background-color .25s; }
+@media (hover: hover) { .risk:hover { transform: translateX(3px); } }
+
+/* risks: a plain count first, AI-only findings marked, then the questions to ask */
+.tally-row { display: flex; flex-wrap: wrap; gap: 0.5rem; margin: 0.2rem 0 0.6rem; }
+.tally { display: inline-flex; gap: 0.35rem; align-items: baseline; padding: 0.2rem 0.75rem; border-radius: 999px; font-weight: 600;
+  border: 1.5px solid currentColor; font-size: var(--s--1); }
+.tally b { font-size: var(--s-0); font-variant-numeric: tabular-nums; }
+.tally.red { color: var(--red); background: var(--red-wash); } .tally.amber { color: var(--saffron); background: var(--saffron-wash); }
+.tally.green { color: var(--green); background: var(--green-wash); }
+.ai-found { font-size: var(--s--2); font-weight: 700; color: var(--ink-2); border: 1.5px dotted var(--ink-3); border-radius: 3px; padding: 0 0.4rem; }
+.ask-before { margin: 1.4rem 0 0.4rem; padding: 1rem 1.1rem; border-radius: 8px;
+  background: linear-gradient(135deg, var(--violet-wash), color-mix(in srgb, var(--saffron-wash) 60%, var(--sheet)));
+  border: 1px solid color-mix(in srgb, var(--violet) 25%, transparent); }
+.ask-before h3 { margin: 0 0 0.5rem; font-size: var(--s-0); color: var(--violet); }
+.ask-before ul { margin: 0; padding-left: 1.1rem; display: grid; gap: 0.45rem; }
+.ask-before li span { margin-right: 0.3rem; }
+
+/* a language switch fades the words, not the layout */
+body.relang main { animation: relang .45s ease; }
+@keyframes relang { from { opacity: .35; filter: blur(1.5px); } }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }

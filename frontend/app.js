@@ -28,7 +28,7 @@
   const citeLabel = (id, page) => (id === "preamble" ? `Opening, p. ${page}` : labelOf(id) === "At" ? `${L("At")} ${id}`
                                    : `${labelOf(id)} ${id}, p. ${page}`);
   const citeChip = (id, page) =>
-    `<button type="button" class="cite" data-clause="${esc(id)}" aria-label="Open ${esc(citeLabel(id, page))}">${esc(citeLabel(id, page))}</button>`;
+    `<button type="button" class="cite" data-clause="${esc(id)}" aria-label="${esc(L("Open"))}: ${esc(citeLabel(id, page))}">${esc(citeLabel(id, page))}</button>`;
   const nameOf = (c) => (c.clause_id === "preamble" ? "Opening" : `${c.label || "Clause"} ${c.clause_id}`);
 
   async function api(path, opts = {}) {
@@ -120,7 +120,7 @@
         method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ language: lang() }),
       });
       Object.assign(state, { analysis: an.analysis, briefing: an.briefing, timeline: an.timeline, mode: an.mode,
-                             notice: an.notice, roles: an.roles || [], role: an.role });
+                             notice: an.notice, roles: an.roles || [], role: an.role, reasons: an.reasons || {} });
       if (an.mode === "basic" && state.aiConfigured) state.aiDown = true;
       if (an.capabilities) state.caps = an.capabilities;     // live: a resting speech service is not offered
       window.Voice?.updateEngine?.();
@@ -510,7 +510,8 @@
   function applyAnalysis(r) {
     const resumeAt = state.brief.active ? state.brief.index : null;
     if (resumeAt !== null) window.Voice?.stop();
-    Object.assign(state, { analysis: r.analysis, briefing: r.briefing, shortBriefing: r.briefing, timeline: r.timeline || state.timeline, role: r.role });
+    Object.assign(state, { analysis: r.analysis, briefing: r.briefing, shortBriefing: r.briefing, timeline: r.timeline || state.timeline, role: r.role,
+                           reasons: r.reasons || {} });
     if (state.view === "all") setView("short");
     renderRoles();
     renderTranscript();
@@ -522,6 +523,7 @@
 
   // Switching language re-makes the briefing in that language and carries on from the same point.
   window.Lang?.onChange(async (code) => {
+    window.Voice?.pause();   // never keep talking in the old language (pausing keeps the place to resume from)
     if (!state.sid || !state.briefing) return;
     const sid = state.sid;
     try {
@@ -819,15 +821,28 @@
       p.innerHTML = `<p class="empty">Nothing was flagged as risky. Please still listen to the payment and ending terms.</p>`;
       return;
     }
-    p.innerHTML = `<ul class="risk-list">${flags.map((f) => `
+    const count = (sev) => flags.filter((f) => f.severity === sev).length;
+    const tally = [["red", "serious"], ["amber", "to check"], ["green", "fine"]]
+      .filter(([sev]) => count(sev)).map(([sev, word]) => `<span class="tally ${sev}"><b>${count(sev)}</b> ${L(word)}</span>`).join("");
+    // questions for the other party, gathered from the serious and check-this clauses (questions only, never advice)
+    const asks = [];
+    for (const f of flags) {
+      if (f.severity === "green") continue;
+      for (const q of f.ask || []) if (!asks.some((a) => a.q === q)) asks.push({ q, f });
+    }
+    p.innerHTML = `<p class="tally-row">${tally}</p>
+      <ul class="risk-list">${flags.map((f) => `
       <li class="risk" data-sev="${f.severity}">
         <div>
-          <div class="risk-head"><span class="sev ${f.severity}">${L(SEV_WORD[f.severity])}</span>${citeChip(f.clause, f.page)}${f.clause_title ? `<span class="sub">${esc(f.clause_title)}</span>` : ""}${f.personal ? `<span class="for-you">For you</span>` : ""}</div>
-          <p>${esc(f.reason)}</p>
+          <div class="risk-head"><span class="sev ${f.severity}">${L(SEV_WORD[f.severity])}</span>${citeChip(f.clause, f.page)}${f.clause_title ? `<span class="sub">${esc(f.clause_title)}</span>` : ""}${f.personal ? `<span class="for-you">For you</span>` : ""}${f.source === "ai" ? `<span class="ai-found" title="${esc(L("Only the AI flagged this. Read the clause to be sure."))}">${L("AI found this: check the clause")}</span>` : ""}</div>
+          <p>${esc(state.reasons?.[f.reason] || f.reason)}</p>
           ${f.escalate ? `<p class="lawyer">This could seriously affect you. Consider talking to a lawyer or trusted advisor before agreeing. <button type="button" class="text-btn help-link">Free legal help</button></p>` : ""}
-          ${f.ask?.length && f.severity !== "green" ? `<details class="ask-q"><summary>Questions you could ask the other party</summary><ul>${f.ask.map((q) => `<li>${esc(q)}</li>`).join("")}</ul></details>` : ""}
         </div>
       </li>`).join("")}</ul>
+      ${asks.length ? `<section class="ask-before" aria-labelledby="ask-before-h">
+        <h3 id="ask-before-h">Before you sign, you could ask</h3>
+        <ul>${asks.slice(0, 8).map(({ q, f }) => `<li><span>${esc(L(q))}</span>${citeChip(f.clause, f.page)}</li>`).join("")}</ul>
+      </section>` : ""}
       <p class="source-note">${state.analysis.ai_used ? "Flags combine SaySure's clause checks with AI reading, and each one points to its clause." : "These flags come from SaySure's clause checks, and each one points to its clause."}</p>`;
   }
 
@@ -1219,7 +1234,7 @@
       const d = r.document, an = r.analysis;
       Object.assign(state, { sid: d.session_id, doc: d, aiConfigured: d.ai_configured, caps: d.capabilities, aiDown: false,
         analysis: an.analysis, briefing: an.briefing, timeline: an.timeline, mode: an.mode, notice: an.notice,
-        roles: an.roles || [], role: an.role });
+        roles: an.roles || [], role: an.role, reasons: an.reasons || {} });
       renderMain(); show("screen-main"); startBriefing(0);
     } catch (e) {
       setStatus($("upload-status"), e.message, true);
@@ -1330,6 +1345,18 @@
   });
   loadAi();
   window.Lang?.onChange(() => drawAi());
+
+  // the glass top bar gets an edge once the page scrolls under it
+  const topBar = document.querySelector(".bar");
+  const edgeBar = () => topBar?.classList.toggle("scrolled", window.scrollY > 4);
+  window.addEventListener("scroll", edgeBar, { passive: true });
+  edgeBar();
+  // a language switch fades the words in (restart the animation each time)
+  window.Lang?.onChange(() => {
+    document.body.classList.remove("relang");
+    void document.body.offsetWidth;
+    document.body.classList.add("relang");
+  });
 
   // Say before upload whether photos and scans can be read here, and by whom.
   (async () => {
