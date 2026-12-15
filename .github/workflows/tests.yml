@@ -45,5 +45,12 @@ jobs:
         run: |
           docker run -d --name s -p 8000:8000 saysure
           for i in $(seq 1 30); do curl -fs http://127.0.0.1:8000/api/health && break; sleep 2; done
-          curl -fs http://127.0.0.1:8000/api/health | python3 -c "import json,sys; d=json.load(sys.stdin); assert d['status']=='ok'; assert {'kan','tel','mal'} <= set(d['ocr']['languages']), d['ocr']"
-          curl -fsI -H 'Accept-Encoding: gzip' http://127.0.0.1:8000/static/i18n.js | grep -i 'content-encoding: gzip'
+          curl -fs http://127.0.0.1:8000/api/health | tee health.json
+          python3 -c "import json; d=json.load(open('health.json')); assert d['status']=='ok'; assert {'kan','tel','mal'} <= set(d['ocr']['languages']), d['ocr']"
+          # a real GET (as browsers send): HEAD responses have no body, so they are never compressed
+          curl -fs -o /dev/null -D headers.txt -H 'Accept-Encoding: gzip' http://127.0.0.1:8000/static/i18n.js
+          cat headers.txt
+          grep -i 'content-encoding: gzip' headers.txt
+      - name: Container logs (if anything failed)
+        if: failure()
+        run: docker logs s
