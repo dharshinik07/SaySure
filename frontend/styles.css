@@ -828,3 +828,9 @@ body.relang main { animation: relang .45s ease; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
 }
+
+/* ---------- Offline notice ---------- */
+.offline {
+  position: sticky; top: 0; z-index: 60; margin: 0; padding: .7rem 1rem; text-align: center;
+  background: #FFF4D6; color: #5A3A00; border-bottom: 1px solid #E8C774; font-weight: 600;
+}

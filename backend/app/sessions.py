@@ -39,8 +39,9 @@ class Session:
 
 
 class SessionStore:
-    def __init__(self, ttl_minutes: int):
+    def __init__(self, ttl_minutes: int, max_sessions: int = 200):
         self.ttl = ttl_minutes * 60
+        self.max = max(1, max_sessions)   # memory ceiling: the least recently used session goes first
         self._data: dict[str, Session] = {}
         self._lock = threading.Lock()
 
@@ -52,6 +53,9 @@ class SessionStore:
     def create(self, doc: IngestedDocument, analysis: Analysis) -> Session:
         with self._lock:
             self._purge()
+            while len(self._data) >= self.max:
+                oldest = min(self._data, key=lambda k: self._data[k].last_used)
+                del self._data[oldest]
             s = Session(id=secrets.token_urlsafe(16), doc=doc, index=ClauseIndex(doc), analysis=analysis)
             self._data[s.id] = s
             return s
@@ -72,4 +76,4 @@ class SessionStore:
         return len(self._data)
 
 
-store = SessionStore(settings.session_ttl_minutes)
+store = SessionStore(settings.session_ttl_minutes, settings.max_sessions)

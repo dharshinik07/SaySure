@@ -15,3 +15,7 @@ services:
         sync: false
       - key: ALLOW_KEY_SETUP     # visitors of a public site can never change its keys
         value: "0"
+      - key: LOG_FORMAT          # one JSON object per log line
+        value: json
+      - key: MAX_SESSIONS        # open sessions kept in memory (the free plan has 512 MB)
+        value: "150"

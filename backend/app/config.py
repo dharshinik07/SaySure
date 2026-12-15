@@ -41,6 +41,7 @@ class Settings:
 
     # Sessions (temporary; deleted on "End session" or after this many minutes)
     session_ttl_minutes: int = int(os.getenv("SESSION_TTL_MINUTES", "120"))
+    max_sessions: int = int(os.getenv("MAX_SESSIONS", "200"))   # open sessions kept in memory at once
 
 
 settings = Settings()

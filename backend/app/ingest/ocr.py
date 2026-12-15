@@ -94,6 +94,10 @@ def find_tesseract() -> str | None:
     return None
 
 
+# Tesseract's script name (from orientation detection) -> its language pack, for the six SaySure languages
+SCRIPT_LANGS = {"Tamil": "tam", "Devanagari": "hin", "Kannada": "kan", "Telugu": "tel", "Malayalam": "mal"}
+
+
 @lru_cache(maxsize=1)
 def tesseract_languages() -> tuple[str, ...]:
     if not find_tesseract():
@@ -131,7 +135,7 @@ def install_hint() -> str:
     elif sys.platform == "darwin":
         how = "install Tesseract (brew install tesseract tesseract-lang) and restart SaySure"
     else:
-        how = "install Tesseract (sudo apt install tesseract-ocr tesseract-ocr-tam tesseract-ocr-hin) and restart SaySure"
+        how = "install Tesseract (sudo apt install tesseract-ocr tesseract-ocr-tam tesseract-ocr-hin tesseract-ocr-kan tesseract-ocr-tel tesseract-ocr-mal) and restart SaySure"
     return f"To read photos and scans, {how}, or add an OpenAI key. Digital PDFs, pasted text and links work now."
 
 
@@ -141,7 +145,7 @@ def status() -> dict:
     return {
         "engine": eng,
         "tesseract": bool(find_tesseract()),
-        "languages": [x for x in tesseract_languages() if x in ("eng", "tam", "hin")],
+        "languages": [x for x in tesseract_languages() if x in ("eng", *SCRIPT_LANGS.values())],
         "cloud": eng == "openai",
         "service": _vision_service() if eng == "openai" else None,
         # Offer "read faster with AI" only where the private reader is local and a vision AI is free right now
@@ -182,7 +186,7 @@ def _languages_for(script: str) -> str:
         return chosen
     have = set(tesseract_languages())
     langs = ["eng"] if "eng" in have or not have else []
-    extra = {"Tamil": "tam", "Devanagari": "hin"}.get(script)
+    extra = SCRIPT_LANGS.get(script)
     if extra and extra in have:
         langs.insert(0, extra)  # e.g. "hin+eng": Hindi text with English words mixed in
     return "+".join(langs) or "eng"

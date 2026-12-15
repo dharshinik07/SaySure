@@ -13,6 +13,7 @@ import time
 from pathlib import Path
 
 from starlette.applications import Starlette
+from starlette.middleware.gzip import GZipMiddleware
 from starlette.concurrency import run_in_threadpool
 from starlette.requests import Request
 from starlette.responses import FileResponse, JSONResponse, Response
@@ -671,5 +672,20 @@ routes = [
     Mount("/static", app=StaticFiles(directory=FRONTEND), name="static"),
 ]
 
+
+
+class _Compress:
+    """Gzip text (pages, scripts, styles, JSON: about 400 KB becomes about 90 KB on a phone connection).
+    Speech audio is sent as is: it hardly compresses and would only cost time."""
+
+    def __init__(self, app):
+        self.plain, self.gzip = app, GZipMiddleware(app, minimum_size=1024, compresslevel=6)
+
+    async def __call__(self, scope, receive, send):
+        target = self.plain if scope["type"] == "http" and scope.get("path") == "/api/tts" else self.gzip
+        await target(scope, receive, send)
+
+
 app = Starlette(routes=routes)
+app.add_middleware(_Compress)
 app.add_middleware(ProductionMiddleware)

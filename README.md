@@ -200,7 +200,7 @@ Digital PDFs, pasted text, links and recordings need no OCR. For photos and scan
    - Windows: `winget install UB-Mannheim.TesseractOCR` (or the installer from github.com/UB-Mannheim/tesseract/wiki;
      tick *Tamil* and *Hindi* under additional languages). Restart the terminal and SaySure.
    - macOS: `brew install tesseract tesseract-lang`
-   - Ubuntu/Debian: `sudo apt install tesseract-ocr tesseract-ocr-tam tesseract-ocr-hin`
+   - Ubuntu/Debian: `sudo apt install tesseract-ocr tesseract-ocr-tam tesseract-ocr-hin tesseract-ocr-kan tesseract-ocr-tel tesseract-ocr-mal`
    - Installed somewhere unusual? Set `TESSERACT_CMD` in `.env`.
 2. **OpenAI vision**, when Tesseract is missing and `OPENAI_API_KEY` is set. The image is sent as it is (names and
    numbers on it can't be masked); the upload screen and the document warnings say so. Set `OCR_ENGINE=tesseract`
@@ -246,16 +246,21 @@ https://aistudio.google.com/apikey) and/or `GROQ_API_KEY=...` (free: https://con
 
 | Area | What SaySure does |
 |---|---|
-| Security headers | Strict Content-Security-Policy (own scripts only, no inline code, Google Fonts allowed), `X-Frame-Options: DENY`, `nosniff`, `Referrer-Policy: no-referrer`, microphone allowed only for this site, HSTS over HTTPS, `no-store` on every API response |
-| Abuse and cost control | Per-client rate limits (`RATE_LIMIT_PER_MIN`, default 240; `RATE_LIMIT_HEAVY_PER_MIN`, default 40 for uploads and AI calls), `429` with `Retry-After`; upload size limit (`MAX_UPLOAD_MB`, default 20); SSRF-safe link fetching |
+| Security headers | Strict Content-Security-Policy (own scripts only, no inline code, Google Fonts allowed), `X-Frame-Options: DENY`, `nosniff`, `Referrer-Policy: no-referrer`, `Cross-Origin-Resource-Policy: same-origin`, microphone allowed only for this site, HSTS over HTTPS, `no-store` on every API response, no server banner |
+| Abuse and cost control | Per-client rate limits (`RATE_LIMIT_PER_MIN`, default 240; `RATE_LIMIT_HEAVY_PER_MIN`, default 40 for uploads and AI calls) plus one shared ceiling for all clients (`RATE_LIMIT_GLOBAL_HEAVY_PER_MIN`, default 600), so faked client addresses can't run up AI costs; `429` with `Retry-After`. Bodies are size-checked as they arrive: files up to `MAX_UPLOAD_MB` (default 20), everything else 2 MB, `413` before a huge request is read. SSRF-safe link fetching |
+| Memory | At most `MAX_SESSIONS` open sessions (default 200; Render blueprint 150 for 512 MB); the least recently used goes first. Speech audio cache capped at 40 MB |
+| Speed | Pages, scripts, styles and JSON are gzipped (442 KB becomes 111 KB on a phone connection); audio is sent as is. Every browser request gives up after 3 minutes with a clear message instead of waiting forever; an offline notice appears when the connection drops |
 | AI reliability | Several services with automatic failover; a service that runs out of quota rests 10 minutes; JSON-mode and model-name fallbacks; basic mode if all fail, never a dead end |
 | Privacy | Phone/PAN/Aadhaar masked before any AI call and never spoken; sessions in memory, deleted on "End session" or after inactivity; saving is opt-in and encrypted with a key that stays in the browser; logs record method, path, status and time only |
-| Errors | Every response has an `X-Request-ID`; unexpected errors return a short message with that reference, never a stack trace |
+| Errors | Every response has an `X-Request-ID`; unexpected errors return a short message with that reference, never a stack trace. Every error the user sees is shown in their chosen language, numbers kept |
+| Logs | One line per API request (method, path, status, time, request ID; never document text, questions or keys). `LOG_FORMAT=json` gives one JSON object per line for log services |
 | Keys | From environment variables only; in-app setup only on the local machine; never returned by the API |
-| Container | Non-root user, health check, Tesseract with English/Tamil/Hindi data, one worker (sessions live in memory) |
+| Container | Non-root user, health check, Tesseract with all six languages' data (English, Tamil, Hindi, Kannada, Telugu, Malayalam), one worker (sessions live in memory), graceful shutdown so a request in progress finishes during a redeploy, pinned package versions |
+| CI | `.github/workflows/tests.yml`: every push runs the unit tests and browser checks, builds the production image, starts it and checks health, OCR languages and compression |
 
-Settings: `LOG_LEVEL`, `TRUST_PROXY` (use `X-Forwarded-For` for rate limits; default 1), `ALLOW_KEY_SETUP`,
-`SAVED_DIR`, `MAX_UPLOAD_MB`, `RATE_LIMIT_PER_MIN`, `RATE_LIMIT_HEAVY_PER_MIN`, plus the AI keys above.
+Settings: `LOG_LEVEL`, `LOG_FORMAT`, `TRUST_PROXY` (use `X-Forwarded-For` for rate limits; default 1), `ALLOW_KEY_SETUP`,
+`SAVED_DIR`, `MAX_UPLOAD_MB`, `MAX_SESSIONS`, `RATE_LIMIT_PER_MIN`, `RATE_LIMIT_HEAVY_PER_MIN`,
+`RATE_LIMIT_GLOBAL_HEAVY_PER_MIN`, plus the AI keys above.
 
 ## Deploy (live link)
 
@@ -270,7 +275,7 @@ Settings: `LOG_LEVEL`, `TRUST_PROXY` (use `X-Forwarded-For` for rate limits; def
 ```bash
 cd backend
 pip install -r requirements-dev.txt && playwright install chromium
-pytest                              # 401 unit + API tests (3 OCR tests skip without Tesseract)
+pytest                              # 406 unit + API tests (3 OCR tests skip without Tesseract)
 python -m tests.e2e.run_e2e         # 122 browser checks through the running app (both modes, six languages)
 python scripts/deck_shots.py --url http://127.0.0.1:8000   # retake deck screenshots + reprint the deck PDF
 python scripts/eval_extraction.py   # risk-flag / extraction evaluation vs. gold labels

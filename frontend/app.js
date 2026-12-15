@@ -31,14 +31,29 @@
     `<button type="button" class="cite" data-clause="${esc(id)}" aria-label="${esc(L("Open"))}: ${esc(citeLabel(id, page))}">${esc(citeLabel(id, page))}</button>`;
   const nameOf = (c) => (c.clause_id === "preamble" ? "Opening" : `${c.label || "Clause"} ${c.clause_id}`);
 
+  // No request waits forever: reading a long scan with OCR or an AI briefing can take a while, but not this long.
+  const API_TIMEOUT_MS = 180000;
+
   async function api(path, opts = {}) {
     let res;
-    try { res = await fetch(path, opts); } catch { throw new Error("Can't reach SaySure. Check your connection and try again."); }
+    const stop = new AbortController();
+    const timer = setTimeout(() => stop.abort(), API_TIMEOUT_MS);
+    try { res = await fetch(path, { ...opts, signal: opts.signal || stop.signal }); }
+    catch (e) {
+      throw new Error(e?.name === "AbortError" && !opts.signal ? "SaySure is taking too long to answer. Please try again."
+                                                               : "Can't reach SaySure. Check your connection and try again.");
+    } finally { clearTimeout(timer); }
     let body = null;
     try { body = await res.json(); } catch { /* non-JSON */ }
     if (!res.ok) throw new Error(body?.error || `Something went wrong (${res.status}). Please try again.`);
     return body;
   }
+
+  function showConnection() {
+    $("offline").hidden = navigator.onLine !== false;
+  }
+  window.addEventListener("offline", showConnection);
+  window.addEventListener("online", showConnection);
 
   function show(screen) {
     for (const id of ["screen-upload", "screen-reading", "screen-main"]) {
@@ -54,8 +69,24 @@
     window.scrollTo({ top: 0 });
   }
 
+  // Messages (including the server's errors) in the chosen language. Numbers and references are kept exactly:
+  // "Please wait 12 seconds" is looked up as "Please wait {n} seconds" and the 12 put back.
+  function Lmsg(msg) {
+    const direct = L(msg);
+    if (direct !== msg || !window.Lang || window.Lang.code === "en") return direct;
+    const ref = msg.match(/\(reference ([0-9a-f]+)\)/);
+    if (ref) return L(msg.replace(ref[1], "{ref}")).replace("{ref}", ref[1]);
+    const nums = msg.match(/\d+/g);
+    if (!nums) return msg;
+    const shape = msg.replace(/\d+/g, "{n}");
+    const said = L(shape);
+    if (said === shape) return msg;
+    let i = 0;
+    return said.replace(/\{n\}/g, () => nums[i++] ?? "");
+  }
+
   function setStatus(el, msg, isError = false) {
-    el.textContent = msg || "";
+    el.textContent = msg ? Lmsg(msg) : "";
     el.classList.toggle("error", isError);
   }
 
@@ -1002,7 +1033,7 @@
         state.aiDown = true; state.mode = "basic"; state.notice = n;
         $("main-notice").hidden = false; $("main-notice").textContent = n;
         $("doc-title").querySelector(".mode").className = "mode basic";
-        $("doc-title").querySelector(".mode").textContent = "Basic mode";
+        $("doc-title").querySelector(".mode").textContent = L("Basic mode");
       }
     }
     el.querySelector(".follow")?.addEventListener("click", (e) => ask(e.currentTarget.dataset.follow));

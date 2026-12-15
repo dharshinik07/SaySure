@@ -3,3 +3,11 @@
 **/__pycache__
 **/.pytest_cache
 .git
+**/node_modules
+.github
+docs
+supabase
+backend/tests
+backend/scripts
+backend/saved
+CLAUDE*.md
