@@ -27,7 +27,7 @@ jobs:
       - name: Tesseract (all six languages)
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends tesseract-ocr tesseract-ocr-tam tesseract-ocr-hin tesseract-ocr-kan tesseract-ocr-tel tesseract-ocr-mal
       - run: pip install -r requirements-dev.txt
-      - name: Unit and API tests (no AI keys: tests never call a real service)
+      - name: Unit and API tests (no AI keys, so tests never call a real service)
         run: pytest -q
       - name: Browser checks
         run: |
