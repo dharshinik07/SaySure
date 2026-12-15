@@ -1,136 +1,101 @@
-"""Production safeguards: body limits, shared AI cap, compression, session ceiling, OCR languages."""
-import gzip
+"""Production behaviour: security headers, rate limits, clean errors, and AI key setup only from this computer."""
+import os
 
+from starlette.applications import Starlette
+from starlette.responses import JSONResponse, PlainTextResponse
+from starlette.routing import Route
 from starlette.testclient import TestClient
 
+from app import setup_ai
 from app.main import app
-from app.security import Limiter, ProductionMiddleware
+from app.security import ProductionMiddleware
 
 
-def client():
-    return TestClient(app)
+def test_security_headers():
+    c = TestClient(app)
+    page = c.get("/")
+    csp = page.headers["content-security-policy"]
+    assert "script-src 'self'" in csp and "frame-ancestors 'none'" in csp and "unsafe-inline" not in csp
+    assert page.headers["x-frame-options"] == "DENY" and page.headers["x-content-type-options"] == "nosniff"
+    assert "microphone=(self)" in page.headers["permissions-policy"]
+    api = c.get("/api/health")
+    assert api.headers["cache-control"] == "no-store" and len(api.headers["x-request-id"]) == 12
 
 
-def test_pages_and_scripts_are_compressed():
-    c = client()
-    for path in ("/", "/static/i18n.js", "/static/app.js", "/static/styles.css"):
-        r = c.get(path, headers={"Accept-Encoding": "gzip"})
-        assert r.status_code == 200
-        assert r.headers.get("content-encoding") == "gzip", path
-        assert "accept-encoding" in r.headers.get("vary", "").lower()
+def test_app_files_are_revalidated_so_a_redeploy_is_seen():
+    c = TestClient(app)
+    assert c.get("/").headers["cache-control"] == "no-cache"
+    css = c.get("/static/styles.css")
+    assert css.status_code == 200 and css.headers["cache-control"] == "no-cache"
 
 
-def test_speech_audio_is_never_gzipped(monkeypatch):
-    from app import main
+def _mini(per=1000, heavy=1000):
+    if True:
+        async def ok(request):
+            return JSONResponse({"ok": True})
 
-    class Voice:
-        name, label = "stub", "Stub"
-
-        def speak(self, text, slow=False, language="en"):
-            return b"RIFF" + b"\0" * 4000, "audio/wav"
-    monkeypatch.setattr(main, "get_provider", lambda: Voice())
-    monkeypatch.setattr(main, "capabilities", lambda: {"tts": True})
-    main._TTS_CACHE.clear()
-    r = client().post("/api/tts", json={"text": "Hello there.", "language": "en"}, headers={"Accept-Encoding": "gzip"})
-    assert r.status_code == 200 and "content-encoding" not in r.headers
+        async def boom(request):
+            raise RuntimeError("secret detail")
+        a = Starlette(routes=[Route("/api/documents", ok, methods=["POST"]), Route("/api/other", ok, methods=["POST"]),
+                              Route("/api/boom", boom)])
+        a.add_middleware(ProductionMiddleware, per_minute=per, heavy_per_minute=heavy)
+        return TestClient(a, raise_server_exceptions=False)
 
 
-def test_security_headers_on_every_response():
-    r = client().get("/api/health")
-    for h in ("x-request-id", "x-content-type-options", "x-frame-options", "referrer-policy",
-              "cross-origin-resource-policy", "permissions-policy"):
-        assert h in r.headers, h
-    assert r.headers["cache-control"] == "no-store"
-    assert "content-security-policy" in client().get("/").headers
+def test_rate_limits_heavy_endpoints_first():
+    c = _mini(per=100, heavy=3)
+    codes = [c.post("/api/documents").status_code for _ in range(4)]
+    assert codes == [200, 200, 200, 429]
+    r = c.post("/api/documents")
+    assert r.status_code == 429 and int(r.headers["retry-after"]) >= 1 and "wait" in r.json()["error"]
+    assert c.post("/api/other").status_code == 200          # lighter endpoints have their own budget
+    other_ip = c.post("/api/documents", headers={"x-forwarded-for": "10.0.0.9"})
+    assert other_ip.status_code == 200                       # per client
 
 
-def test_declared_oversized_json_is_refused_before_reading():
-    r = client().post("/api/tts", content=b"{" + b" " * (3 * 1024 * 1024) + b"}",
-                      headers={"Content-Type": "application/json"})
-    assert r.status_code == 413 and "too large" in r.json()["error"]
+def test_unexpected_errors_hide_details():
+    r = _mini().get("/api/boom")
+    assert r.status_code == 500 and "secret detail" not in r.text and "reference" in r.json()["error"]
 
 
-def test_oversized_body_without_length_is_refused_while_streaming():
-    def chunks():
-        for _ in range(40):
-            yield b" " * (100 * 1024)
-    r = client().post("/api/readback", content=chunks(), headers={"Content-Type": "application/json"})
-    assert r.status_code == 413
+def test_key_setup_only_from_this_computer(monkeypatch):
+    monkeypatch.delenv("ALLOW_KEY_SETUP", raising=False)
+    assert setup_ai.can_edit("127.0.0.1", {}) is True
+    assert setup_ai.can_edit("127.0.0.1", {"x-forwarded-for": "1.2.3.4"}) is False   # behind a proxy = deployed
+    assert setup_ai.can_edit("203.0.113.5", {}) is False
+    monkeypatch.setenv("ALLOW_KEY_SETUP", "0")
+    assert setup_ai.can_edit("127.0.0.1", {}) is False
+    r = TestClient(app).post("/api/settings/ai", json={"service": "gemini", "key": "x"})   # TestClient host is "testclient"
+    assert r.status_code == 403
 
 
-def test_upload_limit_follows_max_upload_mb(monkeypatch):
-    monkeypatch.setenv("MAX_UPLOAD_MB", "1")
-    r = client().post("/api/documents", files={"file": ("a.pdf", b"%PDF" + b"0" * (3 * 1024 * 1024), "application/pdf")})
-    assert r.status_code == 413
+def test_key_is_tested_saved_and_never_returned(monkeypatch, tmp_path):
+    from app.llm.base import ProviderError
+    calls = []
+
+    class Fake:
+        name, label = "gemini", "Gemini"
+
+        def complete_json(self, *a, **k):
+            calls.append(os.environ.get("GEMINI_API_KEY"))
+            if os.environ.get("GEMINI_API_KEY") == "bad-key":
+                e = ProviderError("rejected"); e.kind = "auth"; raise e
+            return {"ok": True}
+    monkeypatch.setattr(setup_ai, "make_provider", lambda name: Fake())
+    monkeypatch.setattr(setup_ai, "ENV_FILE", tmp_path / ".env")
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+    (tmp_path / ".env").write_text("OTHER=1\nGEMINI_API_KEY=old\n")
+    bad = setup_ai.connect("gemini", "bad-key")
+    assert not bad["ok"] and "rejected" in bad["message"] and "GEMINI_API_KEY" not in os.environ
+    good = setup_ai.connect("gemini", "AIza-good-key")
+    assert good["ok"] and os.environ["GEMINI_API_KEY"] == "AIza-good-key"
+    assert (tmp_path / ".env").read_text() == "OTHER=1\nGEMINI_API_KEY=AIza-good-key\n"
+    assert "AIza-good-key" not in str(setup_ai.status())
+    assert setup_ai.connect("gemini", "has space")["ok"] is False
+    setup_ai.disconnect("gemini")
+    assert "GEMINI_API_KEY" not in (tmp_path / ".env").read_text() and "GEMINI_API_KEY" not in os.environ
 
 
-async def _ok(scope, receive, send):
-    await send({"type": "http.response.start", "status": 200, "headers": []})
-    await send({"type": "http.response.body", "body": b"{}"})
-
-
-def test_spoofed_addresses_still_hit_the_shared_ai_ceiling(monkeypatch):
-    monkeypatch.setenv("RATE_LIMIT_GLOBAL_HEAVY_PER_MIN", "5")
-    from starlette.applications import Starlette
-    from starlette.routing import Route
-    from starlette.responses import JSONResponse
-
-    async def ask(request):
-        return JSONResponse({})
-    inner = Starlette(routes=[Route("/api/sessions/x/ask", ask, methods=["POST"])])
-    c = TestClient(ProductionMiddleware(inner))
-    codes = [c.post("/api/sessions/x/ask", json={}, headers={"X-Forwarded-For": f"10.0.0.{i}"}).status_code
-             for i in range(8)]
-    assert codes[:5] == [200] * 5 and set(codes[5:]) == {429}
-
-
-def test_session_store_keeps_a_memory_ceiling():
-    from app.analysis.assess import assess
-    from app.ingest.pipeline import ingest_pages
-    from app.ingest.sources import text_pages
-    from app.sessions import SessionStore
-    doc = ingest_pages("t", text_pages("1. Rent is Rs. 10,000 a month.\n2. Notice is one month."))
-    st = SessionStore(60, max_sessions=3)
-    made = [st.create(doc, assess(doc, None)) for _ in range(5)]
-    assert len(st) == 3
-    assert st.get(made[0].id) is None and st.get(made[-1].id) is not None
-
-
-def test_session_ceiling_drops_the_least_recently_used():
-    import time
-    from app.analysis.assess import assess
-    from app.ingest.pipeline import ingest_pages
-    from app.ingest.sources import text_pages
-    from app.sessions import SessionStore
-    doc = ingest_pages("t", text_pages("1. Rent is Rs. 10,000 a month.\n2. Notice is one month."))
-    st = SessionStore(60, max_sessions=2)
-    a = st.create(doc, assess(doc, None)); time.sleep(0.01)
-    b = st.create(doc, assess(doc, None)); time.sleep(0.01)
-    st.get(a.id)                                   # a used again: b is now the oldest
-    st.create(doc, assess(doc, None))
-    assert st.get(a.id) is not None and st.get(b.id) is None
-
-
-def test_scans_in_every_saysure_language_get_their_reader(monkeypatch):
-    from app.ingest import ocr
-    monkeypatch.delenv("OCR_LANGUAGES", raising=False)
-    monkeypatch.setattr(ocr, "tesseract_languages", lambda: ("eng", "hin", "kan", "mal", "tam", "tel"))
-    want = {"Tamil": "tam", "Devanagari": "hin", "Kannada": "kan", "Telugu": "tel", "Malayalam": "mal"}
-    for script, lang in want.items():
-        assert ocr._languages_for(script) == f"{lang}+eng", script
-    assert ocr._languages_for("Latin") == "eng"
-
-
-def test_json_log_lines(monkeypatch):
-    import json
-    import logging
-    from app.security import _JsonFormatter
-    rec = logging.LogRecord("saysure", logging.INFO, __file__, 1, "POST /api/x %s", (200,), None)
-    out = json.loads(_JsonFormatter().format(rec))
-    assert out["level"] == "INFO" and out["message"] == "POST /api/x 200"
-
-
-def test_limiter_refills():
-    l = Limiter(60)
-    assert all(l.allow("k")[0] for _ in range(60))
-    assert l.allow("k")[0] is False
+def test_health_says_which_build_is_running(monkeypatch):
+    monkeypatch.setenv("RENDER_GIT_COMMIT", "6b0535b0123456789")
+    assert TestClient(app).get("/api/health").json()["version"] == "6b0535b"

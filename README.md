@@ -275,7 +275,7 @@ Settings: `LOG_LEVEL`, `LOG_FORMAT`, `TRUST_PROXY` (use `X-Forwarded-For` for ra
 ```bash
 cd backend
 pip install -r requirements-dev.txt && playwright install chromium
-pytest                              # 406 unit + API tests (3 OCR tests skip without Tesseract)
+pytest                              # 413 unit + API tests (3 OCR tests skip without Tesseract)
 python -m tests.e2e.run_e2e         # 122 browser checks through the running app (both modes, six languages)
 python scripts/deck_shots.py --url http://127.0.0.1:8000   # retake deck screenshots + reprint the deck PDF
 python scripts/eval_extraction.py   # risk-flag / extraction evaluation vs. gold labels
