@@ -18,8 +18,8 @@ jobs:
     env:
       OPENBLAS_NUM_THREADS: "1"
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
           cache: pip
@@ -38,19 +38,30 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: Build the production image
-        run: docker build -t saysure .
+        # --load keeps the built image in the local image store, where docker run looks for it
+        run: |
+          docker build --load -t saysure:ci .
+          docker image inspect saysure:ci --format 'built {{.Id}} ({{.Size}} bytes)'
       - name: Start it and check health
         run: |
-          docker run -d --name s -p 8000:8000 saysure
-          for i in $(seq 1 30); do curl -fs http://127.0.0.1:8000/api/health && break; sleep 2; done
+          if ! docker run -d --name saysure-ci -p 8000:8000 saysure:ci 2> run-error.txt; then
+            echo "::error title=docker run failed::$(tr '\n' ' ' < run-error.txt)"
+            exit 1
+          fi
+          for i in $(seq 1 30); do curl -fs http://127.0.0.1:8000/api/health > /dev/null && break; sleep 2; done
           curl -fs http://127.0.0.1:8000/api/health | tee health.json
-          python3 -c "import json; d=json.load(open('health.json')); assert d['status']=='ok'; assert {'kan','tel','mal'} <= set(d['ocr']['languages']), d['ocr']"
+          python3 -c "import json; d=json.load(open('health.json')); assert d['status']=='ok'; assert {'kan','tel','mal'} <= set(d['ocr']['languages']), d['ocr']" \
+            || { echo "::error title=health check::$(cat health.json)"; exit 1; }
           # a real GET (as browsers send): HEAD responses have no body, so they are never compressed
           curl -fs -o /dev/null -D headers.txt -H 'Accept-Encoding: gzip' http://127.0.0.1:8000/static/i18n.js
-          cat headers.txt
-          grep -i 'content-encoding: gzip' headers.txt
-      - name: Container logs (if anything failed)
+          grep -qi 'content-encoding: gzip' headers.txt \
+            || { echo "::error title=compression::$(tr '\r\n' '  ' < headers.txt)"; exit 1; }
+      - name: Container details (if anything failed)
         if: failure()
-        run: docker logs s
+        run: |
+          docker image ls
+          docker ps -a
+          docker logs saysure-ci 2>&1 | tail -40 || true
+          echo "::error title=container::$(docker ps -a --format '{{.Names}} {{.Status}}' | tr '\n' ' ') | $(docker logs saysure-ci 2>&1 | tail -15 | tr '\n' ' ' | cut -c1-900)"
