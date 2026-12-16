@@ -49,6 +49,18 @@
     return body;
   }
 
+  // Language chips on the first screen: one tap, same switch as the menu in the top bar
+  const chips = document.querySelectorAll(".hero-langs [data-lang]");
+  const markChip = () => chips.forEach((c) => c.setAttribute("aria-pressed", String(c.dataset.lang === (window.Lang?.code || "en"))));
+  chips.forEach((c) => c.addEventListener("click", () => {
+    const sel = $("language");
+    if (!sel || sel.value === c.dataset.lang) return;
+    sel.value = c.dataset.lang;
+    sel.dispatchEvent(new Event("change"));
+  }));
+  window.Lang?.onChange(markChip);
+  markChip();
+
   function showConnection() {
     $("offline").hidden = navigator.onLine !== false;
   }
