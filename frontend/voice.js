@@ -437,15 +437,23 @@
   }
   function dropBackup(b) { if (b?.r) { b.r.onresult = null; try { b.r.abort ? b.r.abort() : b.r.stop(); } catch { /* ignore */ } } }
 
+  // Set while the microphone is opening, which can take a few seconds on a slow phone. A second tap in that
+  // time cancels it; without this it opened the microphone twice and left the first recording running.
+  let opening = null;
   async function startListening() {
     if (!canRecord()) { browserRecognition(); return; }
+    const open = opening = { cancelled: false };
     let stream;
     try {
       stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
     } catch {
+      if (opening === open) opening = null;
+      if (open.cancelled) return;
       blocked("Microphone permission was denied. Allow it in your browser settings, or type instead.");
       return;
     }
+    if (opening === open) opening = null;
+    if (open.cancelled) { stream.getTracks().forEach((t) => t.stop()); return; }
     const mime = ["audio/webm;codecs=opus", "audio/webm", "audio/ogg;codecs=opus", "audio/mp4", "audio/ogg"].find((m) => MediaRecorder.isTypeSupported?.(m)) || "";
     const recorder = new MediaRecorder(stream, mime ? { mimeType: mime } : undefined);
     const chunks = [];
@@ -593,6 +601,7 @@
     unlock();
     if (rec?.browser) { rec.browser.stop(); return; }
     if (rec) { stopListening(); return; }
+    if (opening) { opening.cancelled = true; opening = null; status(""); return; }
     if (voiceMode() === "server") startListening();
     else browserRecognition();
   });

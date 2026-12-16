@@ -493,7 +493,9 @@ def main() -> int:
             check("B11 tapping a choice answers it", lambda: expect(page.locator(".a").last).to_contain_text("Clause 4.1, p. 2"))
 
             page.locator("#mic").click()
-            check("B12 mic listens", lambda: expect(page.locator("#mic")).to_have_attribute("aria-pressed", "true"))
+            # opening the microphone can take seconds on a slow machine: wait for the recording itself
+            check("B12 mic listens", lambda: (expect(page.locator("#mic")).to_have_attribute("aria-pressed", "true", timeout=10000),
+                                              expect(page.locator("#mic-status")).to_contain_text("Listening", timeout=10000)))
             page.wait_for_timeout(1200)
             page.locator("#mic").click()
             check("B13 Whisper text is read back", lambda: expect(page.locator("#confirm")).to_contain_text("I heard 4 months and 25,000 rupees. Is that right?", timeout=10000))
@@ -503,6 +505,21 @@ def main() -> int:
             check("B15 spoken reply with a Stop control", lambda: expect(page.locator("#stop-speaking")).to_be_visible(timeout=5000))
             page.get_by_role("button", name="Stop speaking").click()
             check("B16 Stop speaking interrupts", lambda: expect(page.locator("#stop-speaking")).to_be_hidden())
+            # A second tap while the microphone is still opening cancels it: no second recording, nothing left on
+            page.evaluate("""() => {
+              const md = navigator.mediaDevices, real = md.getUserMedia.bind(md);
+              window.__streams = []; window.__realGUM = real;
+              md.getUserMedia = (c) => new Promise((ok, no) => setTimeout(() => real(c).then((st) => { window.__streams.push(st); ok(st); }, no), 1500));
+            }""")
+            page.locator("#mic").click()
+            page.wait_for_timeout(300)
+            page.locator("#mic").click()
+            page.wait_for_timeout(2500)
+            check("B16m a second tap while the microphone opens cancels it, and the microphone is off",
+                  lambda: (expect(page.locator("#mic")).to_have_attribute("aria-pressed", "false"),
+                           page.evaluate("window.__streams.length === 1 && window.__streams[0].getTracks().every(t => t.readyState === 'ended')")
+                           or (_ for _ in ()).throw(AssertionError(page.evaluate("window.__streams.map(st => st.getTracks().map(t => t.readyState))")))))
+            page.evaluate("() => { navigator.mediaDevices.getUserMedia = window.__realGUM; }")
             # Kannada with an AI service: the browser has no Kannada voice, so SaySure's online voice speaks it,
             # asked for in Kannada (verified separately with real audio: Gemini speech, transcribed back as Kannada)
             page.select_option("#language", "kn")
@@ -544,6 +561,7 @@ def main() -> int:
                            expect(page.locator("#mic-status")).to_contain_text("browser's transcript was used"),
                            page.evaluate("window.SaySure.state.aiDown") is False or (_ for _ in ()).throw(AssertionError("aiDown"))))
             # Next tap goes straight to the browser's recognition, with no server call
+            n_before_rent = len(spoken(page))
             page.evaluate("window.__heard = ['When is rent due?']")
             page.locator("#mic").click()
             check("B16e next question uses browser speech while the server rests",
@@ -556,6 +574,8 @@ def main() -> int:
             # Server fails and the browser heard nothing: short visible hint, nothing spoken
             page.route("**/api/transcribe", lambda route: route.fulfill(status=503, content_type="application/json",
                        body='{"error": "resting", "fallback": "browser", "capabilities": {"asr": false, "asr_retry_s": 30}}'))
+            # the rent answer is spoken first (late on a slow machine), so it never lands in this check's window
+            page.wait_for_function(f"window.__spoken.length > {n_before_rent} && !window.Voice.isActive()", timeout=15000)
             n_spoken = len(spoken(page))
             page.locator("#mic").click()
             page.wait_for_timeout(600)
