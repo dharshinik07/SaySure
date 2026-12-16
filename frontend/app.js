@@ -63,6 +63,29 @@
     parts.forEach((el) => io.observe(el));
   })();
 
+  // The first screen follows the pointer: a soft violet light, and the example tilting toward it for depth
+  (function heroDepth() {
+    const hero = document.querySelector(".hero");
+    if (!hero || !matchMedia("(hover: hover) and (prefers-reduced-motion: no-preference)").matches) return;
+    let frame = 0, last = null;
+    const paint = () => {
+      frame = 0;
+      const r = hero.getBoundingClientRect();
+      const x = last.clientX - r.left, y = last.clientY - r.top;
+      hero.style.setProperty("--mx", `${Math.round(x)}px`);
+      hero.style.setProperty("--my", `${Math.round(y)}px`);
+      hero.style.setProperty("--px", (x / r.width * 2 - 1).toFixed(3));
+      hero.style.setProperty("--py", (y / r.height * 2 - 1).toFixed(3));
+      hero.classList.add("lit");
+    };
+    hero.addEventListener("pointermove", (e) => { last = e; if (!frame) frame = requestAnimationFrame(paint); });
+    hero.addEventListener("pointerleave", () => {
+      hero.classList.remove("lit");
+      hero.style.setProperty("--px", "0");
+      hero.style.setProperty("--py", "0");
+    });
+  })();
+
   function showConnection() {
     $("offline").hidden = navigator.onLine !== false;
   }

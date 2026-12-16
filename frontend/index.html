@@ -46,15 +46,18 @@
       <div class="hero">
         <div class="hero-copy">
           <h1 id="upload-title">Hear what you're signing.</h1>
+          <div class="hero-wave" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
           <p class="lede">Upload any agreement or document. SaySure explains it out loud in English, தமிழ், हिन्दी, ಕನ್ನಡ, తెలుగు or മലയാളം, answers your questions, and shows the line behind every answer.</p>
           <label class="drop" id="drop">
             <input id="file" type="file" accept="application/pdf,.pdf,image/*">
             <span class="drop-seal" aria-hidden="true">
               <svg viewBox="0 0 120 120">
                 <defs><path id="ring-path" d="M60,60 m-47,0 a47,47 0 1,1 94,0 a47,47 0 1,1 -94,0"/></defs>
-                <circle cx="60" cy="60" r="56" fill="none" stroke="currentColor" stroke-width="2.5"/>
+                <g class="seal-ring">
+                  <circle cx="60" cy="60" r="56" fill="none" stroke="currentColor" stroke-width="2.5"/>
+                  <text class="ring-text"><textPath href="#ring-path" startOffset="0">DROP · A · DOCUMENT · TO · HEAR · IT · EXPLAINED ·</textPath></text>
+                </g>
                 <circle cx="60" cy="60" r="38" fill="none" stroke="currentColor" stroke-width="1.2"/>
-                <text class="ring-text"><textPath href="#ring-path" startOffset="0">DROP · A · DOCUMENT · TO · HEAR · IT · EXPLAINED ·</textPath></text>
                 <path d="M47 46h18l8 8v22H47z" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linejoin="round"/>
                 <path d="M65 46v8h8M53 62h14M53 69h10" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/>
               </svg>
