@@ -32,7 +32,15 @@ jobs:
       - name: Browser checks
         run: |
           playwright install --with-deps chromium
-          python -m tests.e2e.run_e2e
+          set +e
+          python -m tests.e2e.run_e2e 2>&1 | tee e2e.log
+          code=${PIPESTATUS[0]}
+          # each failing check becomes an annotation on the run, readable without opening the log
+          grep '^FAIL' e2e.log | head -20 | while IFS= read -r line; do echo "::error title=Browser check::$line"; done
+          if [ "$code" -ne 0 ] && ! grep -q '^FAIL' e2e.log; then
+            echo "::error title=Browser checks stopped::$(tail -n 5 e2e.log | tr '\n' ' ' | cut -c1-900)"
+          fi
+          exit $code
 
   docker:
     runs-on: ubuntu-latest
