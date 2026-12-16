@@ -49,17 +49,19 @@
     return body;
   }
 
-  // Language chips on the first screen: one tap, same switch as the menu in the top bar
-  const chips = document.querySelectorAll(".hero-langs [data-lang]");
-  const markChip = () => chips.forEach((c) => c.setAttribute("aria-pressed", String(c.dataset.lang === (window.Lang?.code || "en"))));
-  chips.forEach((c) => c.addEventListener("click", () => {
-    const sel = $("language");
-    if (!sel || sel.value === c.dataset.lang) return;
-    sel.value = c.dataset.lang;
-    sel.dispatchEvent(new Event("change"));
-  }));
-  window.Lang?.onChange(markChip);
-  markChip();
+  // Sections below the first screen arrive as they scroll into view (all shown at once for reduced motion)
+  (function revealOnScroll() {
+    const parts = document.querySelectorAll(".reveal");
+    if (!("IntersectionObserver" in window) || matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      parts.forEach((el) => el.classList.add("in"));
+      return;
+    }
+    document.documentElement.classList.add("motion");
+    const io = new IntersectionObserver((seen) => seen.forEach((e) => {
+      if (e.isIntersecting) { e.target.classList.add("in"); io.unobserve(e.target); }
+    }), { threshold: 0.12, rootMargin: "0px 0px -6% 0px" });
+    parts.forEach((el) => io.observe(el));
+  })();
 
   function showConnection() {
     $("offline").hidden = navigator.onLine !== false;
@@ -1315,24 +1317,39 @@
       fig.querySelector(".demo-label").textContent = L("SaySure says");
       fig.querySelectorAll("[data-demo]").forEach((b) => b.setAttribute("aria-pressed", String(+b.dataset.demo === i)));
       fig.classList.remove("swap");
+      restartBar();
     };
     demoAt = i;
     if (matchMedia("(prefers-reduced-motion: reduce)").matches) { apply(); return; }
     fig.classList.add("swap");
     setTimeout(apply, 320);
   }
+  // the active dot fills like a progress bar until the next example (empty while paused under the pointer)
+  function restartBar() {
+    const fig = $("demo");
+    fig.classList.remove("cycling");
+    if (demoTimer) { void fig.offsetWidth; fig.classList.add("cycling"); }
+  }
+  function stopDemo() {
+    clearInterval(demoTimer);
+    demoTimer = null;
+    restartBar();
+  }
   function runDemo() {
     clearInterval(demoTimer);
-    if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-    demoTimer = setInterval(() => { if (!$("screen-upload").hidden) showDemo((demoAt + 1) % DEMO.length); }, 6500);
+    demoTimer = null;
+    if (!matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      demoTimer = setInterval(() => { if (!$("screen-upload").hidden) showDemo((demoAt + 1) % DEMO.length); }, 6500);
+    }
+    restartBar();
   }
   $("demo").addEventListener("click", (e) => {
     const b = e.target.closest("[data-demo]");
     if (b) { showDemo(+b.dataset.demo); runDemo(); }
   });
-  $("demo").addEventListener("mouseenter", () => clearInterval(demoTimer));
+  $("demo").addEventListener("mouseenter", stopDemo);
   $("demo").addEventListener("mouseleave", runDemo);
-  $("demo").addEventListener("focusin", () => clearInterval(demoTimer));
+  $("demo").addEventListener("focusin", stopDemo);
   showDemo(0);
   runDemo();
   window.Lang?.onChange(() => showDemo(demoAt));

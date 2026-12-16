@@ -45,14 +45,6 @@
     <section id="screen-upload" class="screen upload arrive" aria-labelledby="upload-title">
       <div class="hero">
         <div class="hero-copy">
-          <div class="hero-langs" role="group" aria-label="Choose a language">
-            <button type="button" data-lang="en" data-no-i18n lang="en">English</button>
-            <button type="button" data-lang="ta" data-no-i18n lang="ta">தமிழ்</button>
-            <button type="button" data-lang="hi" data-no-i18n lang="hi">हिन्दी</button>
-            <button type="button" data-lang="kn" data-no-i18n lang="kn">ಕನ್ನಡ</button>
-            <button type="button" data-lang="te" data-no-i18n lang="te">తెలుగు</button>
-            <button type="button" data-lang="ml" data-no-i18n lang="ml">മലയാളം</button>
-          </div>
           <h1 id="upload-title">Hear what you're signing.</h1>
           <p class="lede">Upload any agreement or document. SaySure explains it out loud in English, தமிழ், हिन्दी, ಕನ್ನಡ, తెలుగు or മലയാളം, answers your questions, and shows the line behind every answer.</p>
           <label class="drop" id="drop">
@@ -125,33 +117,37 @@
         </figure>
       </div>
 
-      <section class="samples" aria-labelledby="samples-label">
+      <section class="samples reveal" aria-labelledby="samples-label">
         <h2 id="samples-label" class="samples-label">No document handy? Hear one of ours.</h2>
         <div class="sample-row">
           <button class="sample" data-sample="rental_agreement.pdf">
             <span class="sample-stamp" aria-hidden="true">PG</span>
             <b>PG rental agreement</b><span>Chennai, 3 pages</span>
             <em>Lock-in, deposit, notice</em>
+            <span class="sample-go" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 12h13M13 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
           </button>
           <button class="sample" data-sample="internship_offer.pdf">
             <span class="sample-stamp" aria-hidden="true">HR</span>
             <b>Internship offer</b><span>With a service bond</span>
             <em>Stipend, bond, IP rights</em>
+            <span class="sample-go" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 12h13M13 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
           </button>
           <button class="sample" data-sample="business_loan.pdf">
             <span class="sample-stamp" aria-hidden="true">₹</span>
             <b>Shop loan</b><span>With a personal guarantee</span>
             <em>EMI, prepayment, guarantor</em>
+            <span class="sample-go" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 12h13M13 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
           </button>
           <button class="sample" data-sample="project_report.pdf">
             <span class="sample-stamp" aria-hidden="true">§</span>
             <b>Project report</b><span>Not an agreement</span>
             <em>Main point, sections, dates</em>
+            <span class="sample-go" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 12h13M13 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
           </button>
         </div>
       </section>
 
-      <section class="how" aria-labelledby="how-title">
+      <section class="how reveal" aria-labelledby="how-title">
         <h2 id="how-title" class="how-title">How it works</h2>
         <ol class="how-steps">
           <li>
@@ -177,7 +173,7 @@
         <ul id="saved-items" class="saved-items"></ul>
       </section>
 
-      <footer class="upload-foot">
+      <footer class="upload-foot reveal">
         <p id="ocr-note" class="ocr-note" role="note" hidden></p>
         <div id="ai-card" class="ai-card" hidden>
           <p id="ai-state"></p>
